@@ -1,0 +1,71 @@
+#!/bin/bash
+# CyberTitan SOAR wave-2 custom active response: ct-revoke-sessions
+# Terminates all login sessions of a user (loginctl terminate-user,
+# falling back to pkill -KILL -u). Refuses root / uid 0; graceful noop
+# for nonexistent users. Defensive argv parsing.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WAZUH_HOME="${WAZUH_HOME:-/var/ossec}"
+[ -d "$WAZUH_HOME" ] || WAZUH_HOME="/var/ossec"
+LOG="$WAZUH_HOME/logs/active-responses.log"
+SCRIPT="$(basename "$0")"
+ACTION="${1:-add}"
+echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT action=$ACTION argv=[$*]" >> "$LOG" 2>/dev/null
+log(){ echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT: $*" >> "$LOG" 2>/dev/null; echo "$SCRIPT: $*"; }
+
+# --- Wazuh 4.x stdin protocol (fix 2026-10-24) ----------------------------
+# wazuh-execd (v1) delivers the AR request as JSON on stdin and passes NO
+# argv tokens: action = top-level "command", workflow target tokens =
+# parameters.extra_args. Parse the JSON and rebuild the positional params
+# so the defensive argv scanning below works unchanged. Fallback: no stdin
+# JSON (manual/local run with plain argv) keeps the original argv behaviour.
+if [ ! -t 0 ]; then
+  # execd keeps the stdin pipe OPEN after writing its single-line JSON, so
+  # NEVER read to EOF here (a plain cat hangs forever - proven live on the
+  # Kali agent 2026-10-24). Read exactly ONE line; the -t timeout is a
+  # fallback for an unterminated write (partial input still lands in CT_RAW).
+  CT_RAW=""
+  IFS= read -r -t 10 CT_RAW || true
+  if [ -n "$CT_RAW" ]; then
+    CT_LINES="$(printf '%s' "$CT_RAW" | python3 -c 'import sys,json
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+p=d.get("parameters") or {}
+print(d.get("command") or "add")
+for a in (p.get("extra_args") or []):
+    print(a)' 2>/dev/null)"
+    if [ -n "$CT_LINES" ]; then
+      mapfile -t CT_ARR <<< "$CT_LINES"
+      ACTION="${CT_ARR[0]:-$ACTION}"
+      if [ "${#CT_ARR[@]}" -gt 1 ]; then set -- "$ACTION" "${CT_ARR[@]:1}"; else set -- "$ACTION"; fi
+      echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT stdin action=$ACTION extra_args=[${CT_ARR[*]:1}]" >> "$LOG" 2>/dev/null
+    fi
+  fi
+fi
+
+
+if [ "$ACTION" = "delete" ]; then log "delete action not applicable to revoke-sessions; noop"; exit 0; fi
+
+USER_T=""
+for tok in "$@"; do
+  [ "$tok" = "$ACTION" ] && continue
+  case "$tok" in add|delete|-) continue ;; esac
+  case "$tok" in /*|*.*) continue ;; esac
+  if echo "$tok" | grep -qE '^[a-z_][a-z0-9_-]{0,31}$'; then USER_T="$tok"; fi
+done
+
+if [ -z "$USER_T" ]; then log "no username target in input; noop"; exit 0; fi
+if [ "$USER_T" = "root" ]; then log "REFUSED: root account"; exit 0; fi
+if ! getent passwd "$USER_T" >/dev/null 2>&1; then log "user '$USER_T' does not exist; graceful noop"; exit 0; fi
+UID_T="$(id -u "$USER_T" 2>/dev/null)"
+if [ "$UID_T" = "0" ]; then log "REFUSED: uid 0 account '$USER_T'"; exit 0; fi
+
+if command -v loginctl >/dev/null 2>&1; then
+  loginctl terminate-user "$USER_T" 2>/dev/null
+  log "revoked sessions via loginctl for user '$USER_T' (uid $UID_T)"
+else
+  pkill -KILL -u "$USER_T" 2>/dev/null
+  log "revoked sessions via pkill for user '$USER_T' (uid $UID_T)"
+fi
+exit 0

@@ -1,0 +1,6 @@
+[Unit]
+Description=CyberTitan external vulnerability sync (OSV + CISA KEV)
+After=network-online.target wazuh-manager.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/vuln-ext/collect.py

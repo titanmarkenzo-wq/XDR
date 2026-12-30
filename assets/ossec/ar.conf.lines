@@ -1,0 +1,13 @@
+disable-account0 - disable-account - 0
+firewall-drop0 - firewall-drop - 0
+ct-block-hash0 - ct-block-hash - 0
+ct-force-reset0 - ct-force-reset - 0
+ct-isolate-host0 - ct-isolate-host - 0
+ct-kill-process0 - ct-kill-process - 0
+ct-quarantine-file0 - ct-quarantine-file - 0
+ct-restore-file0 - ct-restore-file - 0
+ct-revoke-sessions0 - ct-revoke-sessions - 0
+ct-sinkhole-domain0 - ct-sinkhole-domain - 0
+ct-unblock-ip0 - ct-unblock-ip - 0
+ct-unisolate-host0 - ct-unisolate-host - 0
+ct-yara-scan0 - ct-yara-scan0 - 0

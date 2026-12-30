@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+# CyberTitan — ct-yara-scan: YARA scanner engine (agent-side).
+#
+# RECONSTRUCTED 2026-10-26 from the documented contract in
+# docs/integrations/YARA.md (the original lives only on the reference
+# agent; it was unreachable while this package was built). Phase B of
+# the deployment rehearsal must diff this file against the
+# agent-proven original and replace it if they differ.
+#
+# Contract:
+#   usage: ct-yara-scan <index.yar> <file>
+#   - scans <file> with the compiled rule index (yara-python),
+#   - prints the matching rule names (one per line) to stdout,
+#   - appends one JSON record per scan to the scan log
+#     (/var/ossec/logs/yara-scan.log by default; CT_YARA_LOG overrides).
+import json
+import os
+import sys
+import time
+
+LOG = os.environ.get("CT_YARA_LOG", "/var/ossec/logs/yara-scan.log")
+
+
+def main() -> int:
+    if len(sys.argv) != 3:
+        print("usage: ct-yara-scan <index.yar> <file>", file=sys.stderr)
+        return 2
+    index_path, target = sys.argv[1], sys.argv[2]
+    try:
+        import yara
+    except ImportError:
+        print("ct-yara-scan: python3-yara not installed", file=sys.stderr)
+        return 1
+    if not os.path.isfile(target):
+        print(f"ct-yara-scan: no such file: {target}", file=sys.stderr)
+        return 1
+    rules = yara.compile(filepath=index_path)
+    matches = rules.match(target)
+    names = sorted({m.rule for m in matches})
+    for n in names:
+        print(n)
+    record = {
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "file": target,
+        "index": index_path,
+        "rules": names,
+    }
+    try:
+        with open(LOG, "a") as fh:
+            fh.write(json.dumps(record) + "\n")
+    except OSError:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

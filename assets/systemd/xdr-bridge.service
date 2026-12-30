@@ -1,0 +1,19 @@
+[Unit]
+Description=XDR network bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xdr
+Group=xdr
+WorkingDirectory=/opt/xdr
+EnvironmentFile=/etc/xdr/bridge.env
+ExecStart=/usr/bin/node server/xdr-bridge.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

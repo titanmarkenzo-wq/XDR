@@ -1,0 +1,8 @@
+[Unit]
+Description=CyberTitan MISP intel puller (MISP -> ledger -> CT-Intel-ProactiveBlock)
+After=network.target docker.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 /opt/ct-intel/misp_pull.py

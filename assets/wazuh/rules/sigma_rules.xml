@@ -1,0 +1,194 @@
+<group name="sigma,">
+  <rule id="100500" level="10">
+    <regex>Trojan.FOUND|VirTool.FOUND|Webshell.FOUND|Rootkit.FOUND|Htran.FOUND</regex>
+    <description>Sigma: Relevant ClamAV Message</description>
+    <group>sigma,pci_dss_5.2,nist_800_53_SI.3,nist_800_53_SI.4,tsc_CC6.8,tsc_CC7.2,</group>
+    <mitre><id>T1588.001</id></mitre>
+  </rule>
+
+  <rule id="100501" level="7">
+    <regex>REPLACE</regex>
+    <description>Sigma: Modifying Crontab</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,</group>
+    <mitre><id>T1053.003</id></mitre>
+  </rule>
+
+  <rule id="100502" level="10">
+    <regex>chown root.chmod 4777 |cp /bin/sh \.;chown|chmod 4777 /tmp/\.scsi/dev/bin/gsh|chown root:root /tmp/\.scsi/dev/bin/|chown root:root x;|/bin/telnet locip locport &lt; /dev/console \| /bin/sh|/tmp/ratload|ewok -t |xspy -display |cat &gt; /dev/tcp/127\.0\.0\.1/80 &lt;&lt;END|rm -f /current/tmp/ftshell\.latest|ghost_. -v | --wipe &gt; /dev/null|ping -c 2 .; grep . /proc/net/arp &gt;/tmp/gx|iptables . OUTPUT -p tcp -d 127\.0\.0\.1 --tcp-flags RST RST -j DROP;|&gt; /var/log/audit/audit\.log; rm -f \.|cp /var/log/audit/audit\.log \.tmp|sh &gt;/dev/tcp/. &lt;&amp;1 2&gt;&amp;1|ncat -vv -l -p . &lt;|nc -vv -l -p . &lt;|&lt; /dev/console \| uudecode &amp;&amp; uncompress|sendmail -osendmail;chmod +x sendmail|/usr/bin/wget -O /tmp/a http. &amp;&amp; chmod 755 /tmp/cron|chmod 666 /var/run/utmp~|chmod 700 nscd crond|cp /etc/shadow /tmp/\.|&lt;/dev/console \|uudecode &gt; /dev/null 2&gt;&amp;1 &amp;&amp; uncompress|chmod 700 jp&amp;&amp;netstat -an\|grep|uudecode &gt; /dev/null 2&gt;&amp;1 &amp;&amp; uncompress -f . &amp;&amp; chmod 755|chmod 700 crond|wget http.; chmod +x /tmp/sendmail|chmod 700 fp sendmail pt|chmod 755 /usr/vmsys/bin/pipe|chmod -R 755 /usr/vmsys|chmod 755 \$opbin/.tunnel|chmod 700 sendmail|chmod 0700 sendmail|/usr/bin/wget http.sendmail;chmod +x sendmail;|&amp;&amp; telnet . 2&gt;&amp;1 &lt;/dev/console</regex>
+    <description>Sigma: Equation Group Indicators</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,tsc_CC6.8,</group>
+    <mitre><id>T1059.004</id></mitre>
+  </rule>
+
+  <rule id="100503" level="10">
+    <regex>attempt to execute code on stack by|0bin0sh1|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|stack smashing detected</regex>
+    <description>Sigma: Buffer Overflow Attempts</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,</group>
+    <mitre><id>T1068</id></mitre>
+  </rule>
+
+  <rule id="100504" level="10">
+    <regex>rm /var/log/syslog|rm -r /var/log/syslog|rm -f /var/log/syslog|rm -rf /var/log/syslog|mv /var/log/syslog| &gt;/var/log/syslog| &gt; /var/log/syslog</regex>
+    <description>Sigma: Commands to Clear or Remove the Syslog - Builtin</description>
+    <group>sigma,pci_dss_10.5.5,hipaa_164.312.b,nist_800_53_AU.9,tsc_CC7.2,</group>
+    <mitre><id>T1565.001</id></mitre>
+  </rule>
+
+  <rule id="100505" level="4">
+    <regex>\S+@\S+</regex>
+    <description>Sigma: Remote File Copy</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,</group>
+    <mitre><id>T1105</id></mitre>
+  </rule>
+
+  <rule id="100506" level="10">
+    <regex>/etc/ld\.so\.preload</regex>
+    <description>Sigma: Code Injection by ld.so Preload</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,tsc_CC6.8,</group>
+    <mitre><id>T1574.006</id></mitre>
+  </rule>
+
+  <rule id="100507" level="10">
+    <regex>bpf_probe_write_user</regex>
+    <description>Sigma: Potential Suspicious BPF Activity - Linux</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,tsc_CC6.8,</group>
+  </rule>
+
+  <rule id="100508" level="10">
+    <regex>, UID=0, GID=|, GID=0, home=|, GID=10, home=|, GID=27, home=</regex>
+    <description>Sigma: Privileged User Has Been Created</description>
+    <group>sigma,pci_dss_10.2.5,nist_800_53_AC.2,tsc_CC6.1,</group>
+    <mitre><id>T1136.001</id></mitre>
+    <mitre><id>T1098</id></mitre>
+  </rule>
+
+  <rule id="100509" level="10">
+    <regex>cat /dev/null &gt;.sh_history|cat /dev/zero &gt;.sh_history|chattr +i.sh_history|echo &quot;&quot; &gt;.sh_history|empty_bash_history|export HISTFILESIZE=0|history -c|history -w|ln -sf /dev/null .sh_history|ln -sf /dev/zero .sh_history|rm .sh_history|shopt -ou history|shopt -uo history|shred .sh_history|truncate -s0 .sh_history</regex>
+    <description>Sigma: Linux Command History Tampering</description>
+    <group>sigma,pci_dss_10.5.5,hipaa_164.312.b,nist_800_53_AU.9,tsc_CC7.2,</group>
+    <mitre><id>T1070.003</id></mitre>
+  </rule>
+
+  <rule id="100510" level="10">
+    <regex>..{:;};|.. {:;};|.. { :;};|.. { :; };</regex>
+    <description>Sigma: Shellshock Expression</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,</group>
+    <mitre><id>T1505.003</id></mitre>
+  </rule>
+
+  <rule id="100511" level="10">
+    <regex>wget . - http. \| perl|wget . - http. \| sh|wget . - http. \| bash|python -m SimpleHTTPServer|-m http\.server|import pty; pty\.spawn.|socat exec:.|socat -O /tmp/.|socat tcp-connect.|.echo binary &gt;&gt;.|.wget .; chmod +x.|.wget .; chmod 777 .|.cd /tmp \|\| cd /var/run \|\| cd /mnt.|.stop;service iptables stop;.|.stop;SuSEfirewall2 stop;.|chmod 777 2020.|.&gt;&gt;/etc/rc\.local|.base64 -d /tmp/.|. \| base64 -d .|./chmod u+s .|.chmod +s /tmp/.|.chmod u+s /tmp/.|. /tmp/haxhax.|. /tmp/ns_sploit.|nc -l -p .|cp /bin/ksh .|cp /bin/sh .|. /tmp/.\.b64 .|./tmp/ysocereal\.jar.|./tmp/x .|.; chmod +x /tmp/.|.;chmod +x /tmp/.</regex>
+    <description>Sigma: Suspicious Activity in Shell Commands</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,</group>
+    <mitre><id>T1059.004</id></mitre>
+  </rule>
+
+  <rule id="100512" level="7">
+    <regex>entered promiscuous mode|Deactivating service|Oversized packet received from|imuxsock begins to drop messages</regex>
+    <description>Sigma: Suspicious Log Entries</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,</group>
+  </rule>
+
+  <rule id="100514" level="7">
+    <regex>cat &lt;/dev/tcp/|exec 3&lt;&gt;/dev/tcp/|echo &gt;/dev/tcp/|bash -i &gt;&amp; /dev/tcp/|sh -i &gt;&amp; /dev/udp/|0&lt;&amp;196;exec 196&lt;&gt;/dev/tcp/|exec 5&lt;&gt;/dev/tcp/|.sh.0&gt;/dev/tcp/|bash -c 'bash -i &gt;&amp; /dev/tcp/|echo -e '#!/bin/bash\\nbash -i &gt;&amp; /dev/tcp/</regex>
+    <description>Sigma: Suspicious Use of /dev/tcp</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,tsc_CC6.8,</group>
+  </rule>
+
+  <rule id="100515" level="10">
+    <regex>ln -s -f /etc/passwd|ln -s /etc/passwd</regex>
+    <description>Sigma: Symlink Etc Passwd</description>
+    <group>sigma,pci_dss_11.5,nist_800_53_SI.7,nist_800_53_SI.4,tsc_CC7.2,</group>
+    <mitre><id>T1204.001</id></mitre>
+  </rule>
+
+  <rule id="100516" level="7">
+    <regex>unexpected internal error|unknown or unsupported key type|invalid certificate signing key|invalid elliptic curve value|incorrect signature|error in libcrypto|unexpected bytes remain after decoding|fatal: buffer_get_string: bad string|Local: crc32 compensation attack|bad client public DH value|Corrupted MAC on input</regex>
+    <description>Sigma: Suspicious OpenSSH Daemon Error</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,</group>
+    <mitre><id>T1190</id></mitre>
+  </rule>
+
+  <rule id="100517" level="7">
+    <regex>stopping iptables|stopping ip6tables|stopping firewalld|stopping cbdaemon|stopping falcon-sensor</regex>
+    <description>Sigma: Disabling Security Tools - Builtin</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,</group>
+    <mitre><id>T1686</id></mitre>
+  </rule>
+
+
+  <rule id="100600" level="7">
+    <if_sid>550,554</if_sid>
+    <regex>\S/etc/doas\.conf</regex>
+    <description>Sigma: Linux Doas Conf File Creation (FIM child)</description>
+    <group>sigma,pci_dss_11.5,hipaa_164.312.c.1,nist_800_53_SI.7,tsc_CC7.2,</group>
+    <mitre><id>T1548</id></mitre>
+  </rule>
+
+  <rule id="100601" level="4">
+    <if_sid>550,554</if_sid>
+    <regex>/etc/cron\.d/\S|/etc/cron\.daily/\S|/etc/cron\.hourly/\S|/etc/cron\.monthly/\S|/etc/cron\.weekly/\S|/var/spool/cron/crontabs/\S|/var/spool/cron/root\S|\S/etc/cron\.allow\S|\S/etc/cron\.deny\S|\S/etc/crontab\S</regex>
+    <description>Sigma: New Cron File Created (FIM child)</description>
+    <group>sigma,pci_dss_11.5,hipaa_164.312.c.1,nist_800_53_SI.7,tsc_CC7.2,</group>
+    <mitre><id>T1053.003</id></mitre>
+  </rule>
+
+  <rule id="100602" level="10">
+    <if_sid>550,554</if_sid>
+    <regex>\S{echo\S|\S{base64,-d}\S</regex>
+    <description>Sigma: Suspicious Filename with Embedded Base64 Commands (FIM child)</description>
+    <group>sigma,pci_dss_11.5,hipaa_164.312.c.1,nist_800_53_SI.7,tsc_CC7.2,tsc_CC6.8,</group>
+    <mitre><id>T1059.004</id></mitre>
+    <mitre><id>T1027</id></mitre>
+  </rule>
+
+  <rule id="100603" level="4">
+    <if_sid>550,554</if_sid>
+    <regex>/etc/profile\.d/\S+\.sh|/etc/profile\.d/\S+\.csh</regex>
+    <description>Sigma: Potentially Suspicious Shell Script Creation in Profile Folder (FIM child)</description>
+    <group>sigma,pci_dss_11.5,hipaa_164.312.c.1,nist_800_53_SI.7,tsc_CC7.2,</group>
+  </rule>
+
+  <rule id="100604" level="10">
+    <if_sid>550,554</if_sid>
+    <regex>/tmp/rootlog</regex>
+    <description>Sigma: Triple Cross eBPF Rootkit Default LockFile (FIM child)</description>
+    <group>sigma,pci_dss_11.5,hipaa_164.312.c.1,nist_800_53_SI.7,tsc_CC7.2,tsc_CC6.8,</group>
+  </rule>
+
+  <rule id="100605" level="10">
+    <if_sid>550,554</if_sid>
+    <regex>\Sebpfbackdoor</regex>
+    <description>Sigma: Triple Cross eBPF Rootkit Default Persistence (FIM child)</description>
+    <group>sigma,pci_dss_11.5,hipaa_164.312.c.1,nist_800_53_SI.7,tsc_CC7.2,tsc_CC6.8,</group>
+    <mitre><id>T1053.003</id></mitre>
+  </rule>
+
+  <rule id="100610" level="10">
+    <regex>bash -i &gt;&amp; /dev/tcp/|bash -i &gt;&amp; /dev/udp/|sh -i &gt;&amp; /dev/tcp/|sh -i &gt;&amp; /dev/udp/|exec 5&lt;&gt;/dev/tcp/|exec 3&lt;&gt;/dev/tcp/|exec 196&lt;&gt;/dev/tcp/</regex>
+    <description>Sigma: Suspicious Reverse Shell Command Line (split 100610)</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,tsc_CC6.8,pci_dss_11.4,</group>
+    <mitre><id>T1059.004</id></mitre>
+  </rule>
+
+  <rule id="100611" level="10">
+    <regex>nc -e /bin/sh|nc -e /bin/bash|ncat -e /bin/sh|ncat -e /bin/bash</regex>
+    <description>Sigma: Suspicious Reverse Shell Command Line (split 100611)</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,tsc_CC6.8,pci_dss_11.4,</group>
+    <mitre><id>T1059.004</id></mitre>
+  </rule>
+
+  <rule id="100612" level="10">
+    <regex>/inet/tcp/</regex>
+    <description>Sigma: Suspicious Reverse Shell Command Line (split 100612)</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,tsc_CC6.8,pci_dss_11.4,</group>
+    <mitre><id>T1059.004</id></mitre>
+  </rule>
+
+  <rule id="100613" level="10">
+    <regex>PF_INET,SOCK_STREAM|sockaddr_in|inet_aton</regex>
+    <description>Sigma: Suspicious Reverse Shell Command Line (split 100613)</description>
+    <group>sigma,nist_800_53_SI.4,tsc_CC7.2,tsc_CC6.8,pci_dss_11.4,</group>
+    <mitre><id>T1059.004</id></mitre>
+  </rule>
+</group>

@@ -1,0 +1,111 @@
+#!/bin/bash
+# CyberTitan SOAR advanced responses (2026-10-24): ct-isolate-host
+# Isolates THIS endpoint at the host firewall: default-drop inbound and
+# outbound (v4 + v6) EXCEPT traffic to/from the SIEM manager 10.0.2.51
+# (all ports - agent events/AR on 1514 and DFIR client on 8000 keep
+# working) and loopback. The pre-isolation ruleset is saved to
+# /var/ossec/quarantine/ct-isolate/ so ct-unisolate-host can restore it
+# exactly (test/proactive rules added before isolation survive a restore).
+# ACTION delete delegates to ct-unisolate-host. Idempotent. Refuses to run
+# on the manager itself. No target argument is used - the script acts on
+# the host it executes on (the workflow targets the alert's agent).
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WAZUH_HOME="${WAZUH_HOME:-/var/ossec}"
+[ -d "$WAZUH_HOME" ] || WAZUH_HOME="/var/ossec"
+LOG="$WAZUH_HOME/logs/active-responses.log"
+SCRIPT="$(basename "$0")"
+ACTION="${1:-add}"
+echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT action=$ACTION argv=[$*]" >> "$LOG" 2>/dev/null
+log(){ echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT: $*" >> "$LOG" 2>/dev/null; echo "$SCRIPT: $*"; }
+
+# --- Wazuh 4.x stdin protocol (fix 2026-10-24) ----------------------------
+# wazuh-execd (v1) delivers the AR request as JSON on stdin and passes NO
+# argv tokens: action = top-level "command", workflow target tokens =
+# parameters.extra_args. Parse the JSON and rebuild the positional params
+# so the defensive argv scanning below works unchanged. Fallback: no stdin
+# JSON (manual/local run with plain argv) keeps the original argv behaviour.
+if [ ! -t 0 ]; then
+  # execd keeps the stdin pipe OPEN after writing its single-line JSON, so
+  # NEVER read to EOF here (a plain cat hangs forever - proven live on the
+  # Kali agent 2026-10-24). Read exactly ONE line; the -t timeout is a
+  # fallback for an unterminated write (partial input still lands in CT_RAW).
+  CT_RAW=""
+  IFS= read -r -t 10 CT_RAW || true
+  if [ -n "$CT_RAW" ]; then
+    CT_LINES="$(printf '%s' "$CT_RAW" | python3 -c 'import sys,json
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+p=d.get("parameters") or {}
+print(d.get("command") or "add")
+for a in (p.get("extra_args") or []):
+    print(a)' 2>/dev/null)"
+    if [ -n "$CT_LINES" ]; then
+      mapfile -t CT_ARR <<< "$CT_LINES"
+      ACTION="${CT_ARR[0]:-$ACTION}"
+      if [ "${#CT_ARR[@]}" -gt 1 ]; then set -- "$ACTION" "${CT_ARR[@]:1}"; else set -- "$ACTION"; fi
+      echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT stdin action=$ACTION extra_args=[${CT_ARR[*]:1}]" >> "$LOG" 2>/dev/null
+    fi
+  fi
+fi
+
+
+MANAGER_IP="10.0.2.51"
+STATE_DIR="$WAZUH_HOME/quarantine/ct-isolate"
+FLAG="$STATE_DIR/isolated.flag"
+BAK4="$STATE_DIR/rules.v4.bak"
+BAK6="$STATE_DIR/rules.v6.bak"
+
+if [ "$ACTION" = "delete" ]; then
+  SIBLING="$(dirname "$0")/ct-unisolate-host"
+  if [ -x "$SIBLING" ]; then log "delete action: delegating to ct-unisolate-host"; exec "$SIBLING" add; fi
+  log "delete action but ct-unisolate-host not found next to $0; noop"; exit 0
+fi
+
+# Never isolate the manager itself: refuse if this host owns the manager IP.
+if ip addr 2>/dev/null | grep -q "inet $MANAGER_IP/"; then
+  log "REFUSED: this host owns the manager IP $MANAGER_IP (never isolate the manager)"
+  exit 0
+fi
+case "$MANAGER_IP" in
+  10.0.2.51) : ;;
+  *) log "REFUSED: manager IP constant unexpected ($MANAGER_IP)"; exit 0 ;;
+esac
+
+if [ -f "$FLAG" ]; then log "host already isolated (flag $FLAG); noop"; exit 0; fi
+
+mkdir -p "$STATE_DIR" 2>/dev/null
+if command -v iptables-save >/dev/null 2>&1; then
+  iptables-save > "$BAK4" 2>/dev/null || { log "ERROR: iptables-save failed; aborting isolation"; exit 1; }
+else
+  log "ERROR: iptables-save not found; aborting isolation"; exit 1
+fi
+if command -v ip6tables-save >/dev/null 2>&1; then
+  ip6tables-save > "$BAK6" 2>/dev/null || : > "$BAK6"
+else
+  : > "$BAK6"
+fi
+
+# IPv4: default-drop everything except loopback and the manager.
+iptables -P INPUT DROP   2>/dev/null
+iptables -P FORWARD DROP 2>/dev/null
+iptables -P OUTPUT DROP  2>/dev/null
+iptables -A INPUT  -i lo -j ACCEPT 2>/dev/null
+iptables -A OUTPUT -o lo -j ACCEPT 2>/dev/null
+iptables -A INPUT  -s "$MANAGER_IP" -j ACCEPT 2>/dev/null
+iptables -A OUTPUT -d "$MANAGER_IP" -j ACCEPT 2>/dev/null
+
+# IPv6: same posture (manager path is v4; loopback excepted).
+if command -v ip6tables >/dev/null 2>&1; then
+  ip6tables -P INPUT DROP   2>/dev/null
+  ip6tables -P FORWARD DROP 2>/dev/null
+  ip6tables -P OUTPUT DROP  2>/dev/null
+  ip6tables -A INPUT  -i lo -j ACCEPT 2>/dev/null
+  ip6tables -A OUTPUT -o lo -j ACCEPT 2>/dev/null
+fi
+
+date '+%Y-%m-%d %H:%M:%S %z' > "$FLAG" 2>/dev/null
+POL="$(iptables -S INPUT 2>/dev/null | head -1)"
+log "host ISOLATED: default-drop in/out except manager $MANAGER_IP and loopback; prior ruleset saved to $BAK4 (policy now: $POL)"
+exit 0

@@ -1,0 +1,93 @@
+<!-- Local rules -->
+
+<!-- Modify it at your will. -->
+<!-- Copyright (C) 2015, Wazuh Inc. -->
+
+<!-- Example -->
+<group name="local,syslog,sshd,">
+
+  <!--
+  Dec 10 01:02:02 host sshd[1234]: Failed none for root from 1.1.1.1 port 1066 ssh2
+  -->
+  <rule id="100001" level="5">
+    <if_sid>5716</if_sid>
+    <srcip>1.1.1.1</srcip>
+    <description>sshd: authentication failed from IP 1.1.1.1.</description>
+    <group>authentication_failed,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+  </rule>
+
+</group>
+
+<!-- CyberTitan SOAR (D6): local copies of stock rules 17101/17102; 0215 file stays excluded -->
+<group name="policy_violation,">
+
+  <rule id="17101" level="9">
+      <if_group>authentication_success</if_group>
+      <time>6 pm - 8:30 am</time>
+      <description>Successful login during non-business hours.</description>
+      <mitre>
+        <id>T1078</id>
+      </mitre>
+      <group>login_time,pci_dss_10.2.5,pci_dss_10.6.1,gpg13_7.1,gpg13_7.2,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,nist_800_53_AU.6,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+    </rule>
+
+  <rule id="17102" level="9">
+      <if_group>authentication_success</if_group>
+      <weekday>weekends</weekday>
+      <description>Successful login during weekend.</description>
+      <mitre>
+        <id>T1078</id>
+      </mitre>
+      <group>login_day,pci_dss_10.2.5,pci_dss_10.6.1,gpg13_7.1,gpg13_7.2,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,nist_800_53_AU.6,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+    </rule>
+
+</group>
+
+<!-- CyberTitan SOAR advanced responses (2026-10-24): correlation rules -->
+<group name="ct_advanced,">
+  <rule id="100100" level="10" frequency="5" timeframe="240">
+    <if_matched_sid>5760</if_matched_sid>
+    <same_source_ip />
+    <description>CyberTitan: Multiple SSH authentication failures from the same source IP</description>
+    <group>ct_bruteforce,authentication_failed,</group>
+  </rule>
+
+  <!-- Step 2: Jab multiple failures (100100) ke baad usi IP se SSH login PASS ho jaye -->
+  <rule id="100101" level="13">
+    <if_sid>5715</if_sid>
+    <if_matched_sid>100100</if_matched_sid>
+    <same_source_ip />
+    <description>CyberTitan: multiple authentication failures followed by a success from the same source IP (possible brute-force compromise)</description>
+    <group>ct_escalation,pci_dss_10.2.4,pci_dss_10.2.5,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AC.7,tsc_CC6.1,</group>
+  </rule>
+
+
+  <rule id="100110" level="12" frequency="10" timeframe="60">
+    <if_matched_sid>550</if_matched_sid>
+    <description>CyberTitan: mass file modification on one agent (10+ integrity changes in 60s) - possible ransomware behavior</description>
+    <group>syscheck,ct_ransomware,pci_dss_11.5,hipaa_164.312.c.1,nist_800_53_SI.7,tsc_CC7.2,</group>
+  </rule>
+</group>
+
+<group name="yara,">
+  <!-- CyberTitan integrations-2: YARA match alert (Phase 2), 2026-10-24 -->
+  <rule id="100700" level="10">
+    <decoded_as>ct-yara</decoded_as>
+    <group>malware,yara,pci_dss_5.2,nist_800_53_SI.3,nist_800_53_SI.4,tsc_CC6.8,tsc_CC7.2,</group>
+    <description>YARA match on endpoint file scan: $(ct_yara_rule) in $(ct_yara_file)</description>
+    <mitre>
+      <id>T1204.002</id>
+    </mitre>
+  </rule>
+</group>
+
+<group name="ct_yara_autoscan,">
+  <!-- CyberTitan 2026-11-24: a file added under /tmp on a drop-watch agent
+       fires the custom-yara-autoscan integration, which runs ct-yara-scan0
+       on that agent with the file path. A match surfaces as rule 100700. -->
+  <rule id="100701" level="7">
+    <if_sid>554</if_sid>
+    <description>CyberTitan: file added to a watched directory - automatic YARA scan check: $(syscheck.path)</description>
+    <group>syscheck,ct_yara_autoscan,</group>
+  </rule>
+</group>

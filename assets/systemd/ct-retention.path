@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for data-retention apply requests
+
+[Path]
+PathExistsGlob=/var/lib/xdr/retention-requests/*.json
+Unit=ct-retention-req.service
+
+[Install]
+WantedBy=multi-user.target

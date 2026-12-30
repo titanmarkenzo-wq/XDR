@@ -1,0 +1,8 @@
+[Unit]
+Description=Run the CyberTitan intel puller twice daily (off-peak)
+[Timer]
+OnCalendar=*-*-* 03:15:00
+OnCalendar=*-*-* 15:15:00
+Persistent=true
+[Install]
+WantedBy=timers.target

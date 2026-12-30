@@ -1,0 +1,18 @@
+[Unit]
+Description=XDR stored packet-capture summary/delete/control helper
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/xdr-pcap-helper process-requests
+User=root
+Group=root
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+# The multi-user.target.wants entry is only so `systemctl enable/disable`
+# can create/remove the capture unit boot symlink; the helper runs no
+# other command against it.
+ReadWritePaths=/opt/arkime/raw /var/lib/xdr/pcap-requests /var/lib/xdr/pcap-results /etc/systemd/system/multi-user.target.wants
+UMask=0027

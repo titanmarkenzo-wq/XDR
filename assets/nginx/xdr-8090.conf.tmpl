@@ -1,0 +1,58 @@
+# Template: __VM_IP__/__DOMAIN__/__OLD_DOMAIN__ substituted at install.
+# Bridge bearer token is GENERATED at install into /etc/nginx/xdr-bridge-auth.inc (600), never shipped.
+server {
+    listen 8090;
+    listen [::]:8090;
+    server_name _;
+
+    # XDR dashboard. API on 8797 stays private; nginx is the entry point.
+    root /opt/xdr/dist;
+    index index.html;
+
+    client_max_body_size 10m;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:8797;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Cookie $http_cookie;
+        proxy_buffering off;
+        proxy_read_timeout 120s;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "no-referrer" always;
+    }
+
+    # Zeek/Suricata bridge (loopback :8788, token auth). Same-origin proxy so
+    # the browser never sees the bridge token; gated by the dashboard session.
+    location = /__auth {
+        internal;
+        proxy_pass http://127.0.0.1:8797/api/auth/me;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Cookie $http_cookie;
+    }
+
+    location /bridge/ {
+        auth_request /__auth;
+        proxy_pass http://127.0.0.1:8788/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        include /etc/nginx/xdr-bridge-auth.inc;
+        proxy_read_timeout 120s;
+    }
+
+    location = /healthz {
+        access_log off;
+        return 200 "ok\n";
+        add_header Content-Type text/plain;
+    }
+}

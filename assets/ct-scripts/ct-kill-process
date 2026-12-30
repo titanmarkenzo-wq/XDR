@@ -1,0 +1,106 @@
+#!/bin/bash
+# CyberTitan SOAR wave-2 custom active response: ct-kill-process
+# Kills a process by PID (preferred, from the alert) or exact process name.
+# Defensive argv parsing: the Wazuh AR calling convention prepends standard
+# tokens (action, user, srcip, ...); the workflow-supplied target is scanned
+# for by pattern, preferring the LAST matching token.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WAZUH_HOME="${WAZUH_HOME:-/var/ossec}"
+[ -d "$WAZUH_HOME" ] || WAZUH_HOME="/var/ossec"
+LOG="$WAZUH_HOME/logs/active-responses.log"
+SCRIPT="$(basename "$0")"
+ACTION="${1:-add}"
+echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT action=$ACTION argv=[$*]" >> "$LOG" 2>/dev/null
+log(){ echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT: $*" >> "$LOG" 2>/dev/null; echo "$SCRIPT: $*"; }
+
+# --- Wazuh 4.x stdin protocol (fix 2026-10-24) ----------------------------
+# wazuh-execd (v1) delivers the AR request as JSON on stdin and passes NO
+# argv tokens: action = top-level "command", workflow target tokens =
+# parameters.extra_args. Parse the JSON and rebuild the positional params
+# so the defensive argv scanning below works unchanged. Fallback: no stdin
+# JSON (manual/local run with plain argv) keeps the original argv behaviour.
+if [ ! -t 0 ]; then
+  # execd keeps the stdin pipe OPEN after writing its single-line JSON, so
+  # NEVER read to EOF here (a plain cat hangs forever - proven live on the
+  # Kali agent 2026-10-24). Read exactly ONE line; the -t timeout is a
+  # fallback for an unterminated write (partial input still lands in CT_RAW).
+  CT_RAW=""
+  IFS= read -r -t 10 CT_RAW || true
+  if [ -n "$CT_RAW" ]; then
+    CT_LINES="$(printf '%s' "$CT_RAW" | python3 -c 'import sys,json
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+p=d.get("parameters") or {}
+print(d.get("command") or "add")
+for a in (p.get("extra_args") or []):
+    print(a)' 2>/dev/null)"
+    if [ -n "$CT_LINES" ]; then
+      mapfile -t CT_ARR <<< "$CT_LINES"
+      ACTION="${CT_ARR[0]:-$ACTION}"
+      if [ "${#CT_ARR[@]}" -gt 1 ]; then set -- "$ACTION" "${CT_ARR[@]:1}"; else set -- "$ACTION"; fi
+      echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT stdin action=$ACTION extra_args=[${CT_ARR[*]:1}]" >> "$LOG" 2>/dev/null
+    fi
+  fi
+fi
+
+
+if [ "$ACTION" = "delete" ]; then
+  log "delete action not applicable to process kill; noop"
+  exit 0
+fi
+
+is_denied_name(){
+  case "$1" in
+    wazuh-*|ossec-*|sshd|systemd|init|dockerd|containerd|containerd-shim*|shuffle*|orborus|kthreadd|ksoftirqd*|kworker*|bash|sh|sudo|login|agetty|dbus-daemon|cron|systemd-*|NetworkManager|dhclient|cloudflared|nginx|postgres|mysqld|opensearch|java)
+      return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+PID=""
+NAME=""
+for tok in "$@"; do
+  [ "$tok" = "$ACTION" ] && continue
+  case "$tok" in add|delete|-) continue ;; esac
+  if echo "$tok" | grep -qE '^[0-9]+$'; then
+    if [ "$tok" -gt 100 ] 2>/dev/null; then PID="$tok"; NAME=""; fi
+    continue
+  fi
+  if echo "$tok" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then continue; fi
+  case "$tok" in /*|.*) continue ;; esac
+  if echo "$tok" | grep -qE '^[a-zA-Z0-9_][a-zA-Z0-9_.\-]{1,63}$'; then
+    NAME="$tok"; PID=""
+  fi
+done
+
+if [ -n "$PID" ]; then
+  if [ ! -d "/proc/$PID" ]; then log "pid $PID not running; noop"; exit 0; fi
+  COMM="$(cat /proc/$PID/comm 2>/dev/null)"
+  if is_denied_name "$COMM"; then log "REFUSED: pid $PID is protected process '$COMM'"; exit 0; fi
+  kill -TERM "$PID" 2>/dev/null; sleep 2
+  if [ -d "/proc/$PID" ]; then kill -KILL "$PID" 2>/dev/null; sleep 1; fi
+  if [ -d "/proc/$PID" ]; then log "ERROR: pid $PID ($COMM) still alive after KILL"; exit 1; fi
+  log "killed pid $PID ($COMM)"
+  exit 0
+fi
+
+if [ -n "$NAME" ]; then
+  if is_denied_name "$NAME"; then log "REFUSED: protected process name '$NAME'"; exit 0; fi
+  PIDS="$(pgrep -x "$NAME" 2>/dev/null)"
+  if [ -z "$PIDS" ]; then log "process '$NAME' not running; noop"; exit 0; fi
+  for p in $PIDS; do
+    [ "$p" -le 100 ] 2>/dev/null && { log "skip protected pid $p"; continue; }
+    kill -TERM "$p" 2>/dev/null
+  done
+  sleep 2
+  for p in $PIDS; do
+    [ -d "/proc/$p" ] && kill -KILL "$p" 2>/dev/null
+  done
+  log "killed process name '$NAME' pids: $PIDS"
+  exit 0
+fi
+
+log "no valid pid/name target found in input; noop"
+exit 0

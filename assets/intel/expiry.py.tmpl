@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""CyberTitan intel block expiry (2026-10-24).
+
+Reads /opt/ct-intel/ledger.json; for entries with status=blocked whose
+expiry has passed, dispatches ct-unblock-ip0 to agent 003 via the Wazuh
+API (the agent-side script removes the DROP rules) and marks the entry
+expired. Only PROACTIVE (ledger) blocks are retired here - incident
+response blocks are persistent by design (D2) and are never touched.
+"""
+import base64, json, os, re, ssl, time, urllib.request
+
+LEDGER = "/opt/ct-intel/ledger.json"
+CTX = ssl.create_default_context(); CTX.check_hostname = False; CTX.verify_mode = ssl.CERT_NONE
+env = {}
+for line in open("/etc/xdr.env"):
+    m = re.match(r"^(WAZUH_USER|WAZUH_PASS)=(.*)$", line.strip())
+    if m:
+        env[m.group(1)] = m.group(2).strip().strip('"').strip("'")
+
+def wazuh_token():
+    basic = base64.b64encode((env["WAZUH_USER"] + ":" + env["WAZUH_PASS"]).encode()).decode()
+    r = urllib.request.Request("https://127.0.0.1:55000/security/user/authenticate?raw=true",
+                               method="POST", headers={"Authorization": "Basic " + basic})
+    with urllib.request.urlopen(r, context=CTX, timeout=30) as resp:
+        return resp.read().decode().strip()
+
+def main():
+    if not os.path.exists(LEDGER):
+        print(json.dumps({"expired": [], "note": "no ledger"}))
+        return
+    led = json.load(open(LEDGER))
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    due = [ip for ip, e in led.items()
+           if e.get("status") == "blocked" and e.get("expiry") and e["expiry"] <= now]
+    expired, failed = [], []
+    if due:
+        tok = wazuh_token()
+        for ip in due:
+            body = {"command": "ct-unblock-ip0", "arguments": [ip],
+                    "alert": {"agent": {"id": "003"}}}
+            data = json.dumps(body).encode()
+            r = urllib.request.Request("https://127.0.0.1:55000/active-response?agents_list=003",
+                                       data=data, method="PUT",
+                                       headers={"Authorization": "Bearer " + tok,
+                                                "Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(r, context=CTX, timeout=60) as resp:
+                    out = json.loads(resp.read().decode())
+                aff = out.get("data", {}).get("affected_items", [])
+                if "003" in [str(a) for a in aff]:
+                    led[ip]["status"] = "expired"
+                    led[ip]["expired_at"] = now
+                    expired.append(ip)
+                else:
+                    failed.append((ip, "affected_items=%s" % aff))
+            except Exception as e:
+                failed.append((ip, str(e)[:100]))
+        tmp = LEDGER + ".tmp"
+        json.dump(led, open(tmp, "w"), indent=1, sort_keys=True)
+        os.replace(tmp, LEDGER)
+    print(json.dumps({"checked_at": now, "expired": expired, "failed": failed}))
+
+if __name__ == "__main__":
+    main()

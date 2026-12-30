@@ -1,0 +1,87 @@
+#!/bin/bash
+# CyberTitan SOAR advanced responses (2026-10-24): ct-unisolate-host
+# Undoes ct-isolate-host: restores the exact pre-isolation ruleset saved
+# in /var/ossec/quarantine/ct-isolate/ (iptables-restore). If the saved
+# ruleset is missing but the isolation flag exists, falls back to
+# resetting the chain policies to ACCEPT (rules themselves are left in
+# place) and logs a warning. Any invocation (add or delete) restores -
+# this script IS the undo path. Idempotent; noop when not isolated.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WAZUH_HOME="${WAZUH_HOME:-/var/ossec}"
+[ -d "$WAZUH_HOME" ] || WAZUH_HOME="/var/ossec"
+LOG="$WAZUH_HOME/logs/active-responses.log"
+SCRIPT="$(basename "$0")"
+ACTION="${1:-add}"
+echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT action=$ACTION argv=[$*]" >> "$LOG" 2>/dev/null
+log(){ echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT: $*" >> "$LOG" 2>/dev/null; echo "$SCRIPT: $*"; }
+
+# --- Wazuh 4.x stdin protocol (fix 2026-10-24) ----------------------------
+# wazuh-execd (v1) delivers the AR request as JSON on stdin and passes NO
+# argv tokens: action = top-level "command", workflow target tokens =
+# parameters.extra_args. Parse the JSON and rebuild the positional params
+# so the defensive argv scanning below works unchanged. Fallback: no stdin
+# JSON (manual/local run with plain argv) keeps the original argv behaviour.
+if [ ! -t 0 ]; then
+  # execd keeps the stdin pipe OPEN after writing its single-line JSON, so
+  # NEVER read to EOF here (a plain cat hangs forever - proven live on the
+  # Kali agent 2026-10-24). Read exactly ONE line; the -t timeout is a
+  # fallback for an unterminated write (partial input still lands in CT_RAW).
+  CT_RAW=""
+  IFS= read -r -t 10 CT_RAW || true
+  if [ -n "$CT_RAW" ]; then
+    CT_LINES="$(printf '%s' "$CT_RAW" | python3 -c 'import sys,json
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+p=d.get("parameters") or {}
+print(d.get("command") or "add")
+for a in (p.get("extra_args") or []):
+    print(a)' 2>/dev/null)"
+    if [ -n "$CT_LINES" ]; then
+      mapfile -t CT_ARR <<< "$CT_LINES"
+      ACTION="${CT_ARR[0]:-$ACTION}"
+      if [ "${#CT_ARR[@]}" -gt 1 ]; then set -- "$ACTION" "${CT_ARR[@]:1}"; else set -- "$ACTION"; fi
+      echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT stdin action=$ACTION extra_args=[${CT_ARR[*]:1}]" >> "$LOG" 2>/dev/null
+    fi
+  fi
+fi
+
+
+STATE_DIR="$WAZUH_HOME/quarantine/ct-isolate"
+FLAG="$STATE_DIR/isolated.flag"
+BAK4="$STATE_DIR/rules.v4.bak"
+BAK6="$STATE_DIR/rules.v6.bak"
+
+if [ ! -f "$FLAG" ] && [ ! -s "$BAK4" ]; then
+  log "host is not isolated (no state in $STATE_DIR); noop"
+  exit 0
+fi
+
+RESTORED=""
+if [ -s "$BAK4" ] && command -v iptables-restore >/dev/null 2>&1; then
+  if iptables-restore < "$BAK4" 2>/dev/null; then
+    RESTORED="ruleset restored from $BAK4"
+  else
+    log "ERROR: iptables-restore failed; falling back to policy reset"
+  fi
+fi
+if [ -z "$RESTORED" ]; then
+  iptables -P INPUT ACCEPT   2>/dev/null
+  iptables -P FORWARD ACCEPT 2>/dev/null
+  iptables -P OUTPUT ACCEPT  2>/dev/null
+  RESTORED="WARNING: saved ruleset unavailable - chain policies reset to ACCEPT, existing rules left in place"
+fi
+
+if [ -s "$BAK6" ] && command -v ip6tables-restore >/dev/null 2>&1; then
+  ip6tables-restore < "$BAK6" 2>/dev/null || { ip6tables -P INPUT ACCEPT 2>/dev/null; ip6tables -P FORWARD ACCEPT 2>/dev/null; ip6tables -P OUTPUT ACCEPT 2>/dev/null; }
+elif command -v ip6tables >/dev/null 2>&1; then
+  ip6tables -P INPUT ACCEPT   2>/dev/null
+  ip6tables -P FORWARD ACCEPT 2>/dev/null
+  ip6tables -P OUTPUT ACCEPT  2>/dev/null
+fi
+
+rm -f "$FLAG" 2>/dev/null
+POL="$(iptables -S INPUT 2>/dev/null | head -1)"
+log "host UNISOLATED: $RESTORED (policy now: $POL)"
+exit 0

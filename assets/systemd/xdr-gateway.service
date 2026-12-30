@@ -1,0 +1,15 @@
+[Unit]
+Description=Evidence Gateway (AiSOC LLM)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=xdrgw
+WorkingDirectory=/opt/xdr-gateway
+EnvironmentFile=/etc/xdr-gateway.env
+ExecStart=/opt/xdr-gateway/venv/bin/uvicorn gateway:app --host 127.0.0.1 --port 8088
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

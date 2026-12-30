@@ -1,0 +1,8 @@
+[Unit]
+Description=CyberTitan compliance auto-report check (oneshot)
+After=network.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 /opt/compliance/auto_check.py

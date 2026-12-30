@@ -1,0 +1,14 @@
+[Unit]
+Description=Investigation Engine (AiSOC LLM, soc-qwen-8b)
+After=network-online.target xdr-gateway.service
+Wants=network-online.target
+
+[Service]
+User=xdrgw
+WorkingDirectory=/opt/xdr-engine
+ExecStart=/opt/xdr-gateway/venv/bin/python /opt/xdr-engine/engine.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

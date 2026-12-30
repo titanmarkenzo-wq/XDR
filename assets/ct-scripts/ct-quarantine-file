@@ -1,0 +1,84 @@
+#!/bin/bash
+# CyberTitan SOAR wave-2 custom active response: ct-quarantine-file
+# Copies a file into the quarantine vault (/var/ossec/quarantine/<sha256>.bin
+# + .meta), verifies the copy, then removes the original. Restorable with
+# ct-restore-file. Defensive argv parsing (see ct-kill-process header).
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WAZUH_HOME="${WAZUH_HOME:-/var/ossec}"
+[ -d "$WAZUH_HOME" ] || WAZUH_HOME="/var/ossec"
+LOG="$WAZUH_HOME/logs/active-responses.log"
+VAULT="$WAZUH_HOME/quarantine"
+SCRIPT="$(basename "$0")"
+ACTION="${1:-add}"
+echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT action=$ACTION argv=[$*]" >> "$LOG" 2>/dev/null
+log(){ echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT: $*" >> "$LOG" 2>/dev/null; echo "$SCRIPT: $*"; }
+
+# --- Wazuh 4.x stdin protocol (fix 2026-10-24) ----------------------------
+# wazuh-execd (v1) delivers the AR request as JSON on stdin and passes NO
+# argv tokens: action = top-level "command", workflow target tokens =
+# parameters.extra_args. Parse the JSON and rebuild the positional params
+# so the defensive argv scanning below works unchanged. Fallback: no stdin
+# JSON (manual/local run with plain argv) keeps the original argv behaviour.
+if [ ! -t 0 ]; then
+  # execd keeps the stdin pipe OPEN after writing its single-line JSON, so
+  # NEVER read to EOF here (a plain cat hangs forever - proven live on the
+  # Kali agent 2026-10-24). Read exactly ONE line; the -t timeout is a
+  # fallback for an unterminated write (partial input still lands in CT_RAW).
+  CT_RAW=""
+  IFS= read -r -t 10 CT_RAW || true
+  if [ -n "$CT_RAW" ]; then
+    CT_LINES="$(printf '%s' "$CT_RAW" | python3 -c 'import sys,json
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+p=d.get("parameters") or {}
+print(d.get("command") or "add")
+for a in (p.get("extra_args") or []):
+    print(a)' 2>/dev/null)"
+    if [ -n "$CT_LINES" ]; then
+      mapfile -t CT_ARR <<< "$CT_LINES"
+      ACTION="${CT_ARR[0]:-$ACTION}"
+      if [ "${#CT_ARR[@]}" -gt 1 ]; then set -- "$ACTION" "${CT_ARR[@]:1}"; else set -- "$ACTION"; fi
+      echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT stdin action=$ACTION extra_args=[${CT_ARR[*]:1}]" >> "$LOG" 2>/dev/null
+    fi
+  fi
+fi
+
+
+if [ "$ACTION" = "delete" ]; then
+  log "delete action not applicable to quarantine (use ct-restore-file); noop"
+  exit 0
+fi
+
+TARGET=""
+for tok in "$@"; do
+  case "$tok" in /*) TARGET="$tok" ;; esac
+done
+
+if [ -z "$TARGET" ]; then log "no absolute-path target in input; noop"; exit 0; fi
+
+case "$TARGET" in
+  /var/ossec/*) log "REFUSED: path inside /var/ossec: $TARGET"; exit 0 ;;
+  /usr/bin/*|/usr/sbin/*|/bin/*|/sbin/*|/etc/*) log "REFUSED: protected system path: $TARGET"; exit 0 ;;
+esac
+
+if [ -L "$TARGET" ]; then log "REFUSED: symlink not quarantined: $TARGET"; exit 0; fi
+if [ ! -f "$TARGET" ]; then log "target not a regular file (missing?): $TARGET; noop"; exit 0; fi
+
+HASH="$(sha256sum "$TARGET" 2>/dev/null | awk '{print $1}')"
+if ! echo "$HASH" | grep -qE '^[a-f0-9]{64}$'; then log "ERROR: could not hash $TARGET"; exit 1; fi
+
+mkdir -p "$VAULT" 2>/dev/null; chmod 700 "$VAULT" 2>/dev/null
+if [ ! -f "$VAULT/$HASH.bin" ]; then
+  cp -a "$TARGET" "$VAULT/$HASH.bin" 2>/dev/null || { log "ERROR: copy to vault failed for $TARGET"; exit 1; }
+  { echo "path=$TARGET"; echo "sha256=$HASH"; echo "quarantined_at=$(date -Is)"; echo "host=$(hostname)"; echo "by=$SCRIPT"; } > "$VAULT/$HASH.meta"
+  chmod 600 "$VAULT/$HASH.bin" "$VAULT/$HASH.meta" 2>/dev/null
+else
+  log "hash $HASH already in vault; removing original anyway"
+fi
+VHASH="$(sha256sum "$VAULT/$HASH.bin" 2>/dev/null | awk '{print $1}')"
+if [ "$VHASH" != "$HASH" ]; then log "ERROR: vault copy hash mismatch for $TARGET; original kept"; exit 1; fi
+rm -f "$TARGET" || { log "ERROR: could not remove original $TARGET"; exit 1; }
+log "quarantined $TARGET sha256=$HASH -> vault/$HASH.bin"
+exit 0

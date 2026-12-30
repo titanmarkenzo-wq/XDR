@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""Privileged stored-PCAP inventory/delete helper for the XDR dashboard.
+
+The dashboard API runs as the unprivileged xdr user and cannot read the
+packet-capture raw directory (mode 0700, owned by nobody). This root-owned
+helper is the narrow boundary for that access:
+
+* `inventory` lists only direct-child capture files with stat identity.
+* `delete` reads a JSON manifest on stdin and deletes only those exact
+  files, after re-verifying device/inode/size/mtime for each one.
+* `process-requests` is run by a root systemd path/service pair. The API
+  service keeps NoNewPrivileges=true and exchanges request/result JSON
+  files under /var/lib/xdr instead of using sudo.
+* Deletion is refused while packet capture is active.
+* After physical deletion it removes packet-capture file metadata and
+  session documents that referenced the deleted file numbers, so the UI
+  does not point at missing PCAP files.
+
+It never accepts arbitrary paths from the browser. The backend issues a
+summary id bound to this manifest; the helper independently validates every
+basename and stat identity before unlinking anything.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+import pwd
+from datetime import datetime, timezone
+from pathlib import Path
+
+DEFAULT_ROOT = "/opt/arkime/raw"
+DEFAULT_OPENSEARCH = "http://127.0.0.1:9201"
+DEFAULT_DB_PL = "/opt/arkime/db/db.pl"
+DEFAULT_REQUEST_DIR = "/var/lib/xdr/pcap-requests"
+DEFAULT_RESULT_DIR = "/var/lib/xdr/pcap-results"
+REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.(?:pcap|pcapng)(?:\.(?:zst|gz|xz))?$")
+FILE_NUM_RE = re.compile(r"-(\d+)\.(?:pcap|pcapng)(?:\.(?:zst|gz|xz))?$")
+
+
+def emit(payload, code=0):
+    print(json.dumps(payload, separators=(",", ":")))
+    return code
+
+
+def root_dir():
+    # Environment overrides exist for local unit tests. The production
+    # systemd unit does not pass API-controlled environment to this helper.
+    return Path(os.environ.get("PCAP_HELPER_ROOT", DEFAULT_ROOT))
+
+
+def capture_state():
+    override = os.environ.get("PCAP_HELPER_CAPTURE_STATE")
+    if override:
+        return override
+    try:
+        result = subprocess.run(
+            ["systemctl", "is-active", "arkimecapture"],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=10,
+            check=False,
+        )
+        state = result.stdout.strip() or "unknown"
+        return state
+    except Exception:
+        return "unknown"
+
+
+def file_record(path):
+    st = path.lstat()
+    return {
+        "name": path.name,
+        "sizeBytes": st.st_size,
+        "mtimeMs": int(st.st_mtime * 1000),
+        "modifiedAt": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z"),
+        "dev": st.st_dev,
+        "ino": st.st_ino,
+    }
+
+
+def inventory():
+    root = root_dir()
+    files = []
+    try:
+        entries = sorted(root.iterdir(), key=lambda p: p.name)
+    except FileNotFoundError:
+        entries = []
+    except PermissionError as exc:
+        return 1, {"ok": False, "error": f"capture directory is not readable: {exc}"}
+    for entry in entries:
+        if not NAME_RE.match(entry.name):
+            continue
+        try:
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            files.append(file_record(entry))
+        except FileNotFoundError:
+            continue
+    return 0, {
+        "ok": True,
+        "captureState": capture_state(),
+        "files": files,
+        "fileCount": len(files),
+        "totalBytes": sum(item["sizeBytes"] for item in files),
+    }
+
+
+def opensearch_delete_sessions(file_nums):
+    if not file_nums or os.environ.get("PCAP_HELPER_SKIP_METADATA") == "1":
+        return {"status": "skipped", "sessionsRemoved": 0, "message": "Session metadata cleanup skipped."}
+    base = os.environ.get("PCAP_HELPER_OPENSEARCH_URL", DEFAULT_OPENSEARCH).rstrip("/")
+    body = json.dumps({"query": {"terms": {"fileId": file_nums}}}).encode()
+    request = urllib.request.Request(
+        f"{base}/arkime_sessions3-*/_delete_by_query?conflicts=proceed&refresh=true",
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            payload = json.loads(response.read().decode() or "{}")
+        return {
+            "status": "ok",
+            "sessionsRemoved": int(payload.get("deleted") or 0),
+            "message": f"Removed {int(payload.get('deleted') or 0)} session metadata record(s) that referenced deleted files.",
+        }
+    except Exception as exc:  # metadata failure is reported, not hidden
+        return {
+            "status": "failed",
+            "sessionsRemoved": 0,
+            "message": f"Session metadata cleanup failed: {exc}",
+        }
+
+
+def remove_file_metadata(paths):
+    if os.environ.get("PCAP_HELPER_SKIP_METADATA") == "1":
+        return {"status": "skipped", "message": "File metadata cleanup skipped."}
+    db_pl = os.environ.get("PCAP_HELPER_DB_PL", DEFAULT_DB_PL)
+    base = os.environ.get("PCAP_HELPER_OPENSEARCH_URL", DEFAULT_OPENSEARCH)
+    failures = []
+    for path in paths:
+        try:
+            result = subprocess.run(
+                [db_pl, base, "rm", str(path)],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=60,
+                check=False,
+            )
+            if result.returncode != 0:
+                failures.append(f"{path.name}: {(result.stdout or '').strip()[-300:]}")
+        except Exception as exc:
+            failures.append(f"{path.name}: {exc}")
+    if failures:
+        return {
+            "status": "failed",
+            "message": "File metadata cleanup failed for " + "; ".join(failures),
+        }
+    return {"status": "ok", "message": "Packet-capture file metadata removed."}
+
+
+def delete_manifest(payload):
+    if not isinstance(payload, dict):
+        return 2, {"ok": False, "error": "invalid_manifest_json"}
+    manifest = payload.get("files") if isinstance(payload, dict) else None
+    if not isinstance(manifest, list) or not manifest:
+        return 2, {"ok": False, "error": "manifest_files_required"}
+    if len(manifest) > 10000:
+        return 2, {"ok": False, "error": "manifest_too_large"}
+
+    state = capture_state()
+    if state in {"active", "activating", "reloading"}:
+        return 3, {
+            "ok": False,
+            "error": "capture_running",
+            "captureState": state,
+            "message": "Packet capture is running; stop it before deleting summarized files.",
+        }
+    if state == "unknown" and not os.environ.get("PCAP_HELPER_CAPTURE_STATE"):
+        return 3, {
+            "ok": False,
+            "error": "capture_state_unknown",
+            "captureState": state,
+            "message": "Packet capture state could not be verified; deletion refused.",
+        }
+
+    root = root_dir()
+    try:
+        root_resolved = root.resolve(strict=True)
+    except Exception as exc:
+        return 1, {"ok": False, "error": f"capture directory unavailable: {exc}"}
+
+    deleted = []
+    failed = []
+    seen = set()
+    for item in manifest:
+        name = item.get("name") if isinstance(item, dict) else None
+        if not isinstance(name, str) or not NAME_RE.match(name) or name in seen:
+            failed.append({"name": str(name or ""), "error": "invalid or duplicate file name"})
+            continue
+        seen.add(name)
+        path = root / name
+        try:
+            # Direct child only; no symlinks, no traversal, no directories.
+            if path.parent.resolve(strict=True) != root_resolved:
+                raise ValueError("file is outside the capture directory")
+            if path.is_symlink():
+                raise ValueError("symbolic links are not deleted")
+            current = file_record(path)
+            expected = {
+                "sizeBytes": item.get("sizeBytes"),
+                "mtimeMs": item.get("mtimeMs"),
+                "dev": item.get("dev"),
+                "ino": item.get("ino"),
+            }
+            if any(current[key] != expected[key] for key in expected):
+                raise ValueError("file changed since the summary was generated")
+            path.unlink()
+            deleted.append({"name": name, "sizeBytes": current["sizeBytes"], "path": str(path)})
+        except FileNotFoundError:
+            failed.append({"name": name, "error": "file no longer exists"})
+        except Exception as exc:
+            failed.append({"name": name, "error": str(exc)})
+
+    deleted_paths = [Path(item["path"]) for item in deleted]
+    file_nums = []
+    for item in deleted:
+        match = FILE_NUM_RE.search(item["name"])
+        if match:
+            file_nums.append(int(match.group(1)))
+
+    file_metadata = remove_file_metadata(deleted_paths) if deleted_paths else {
+        "status": "skipped",
+        "message": "No files were deleted, so no metadata cleanup was needed.",
+    }
+    session_metadata = opensearch_delete_sessions(file_nums) if deleted_paths else {
+        "status": "skipped",
+        "sessionsRemoved": 0,
+        "message": "No files were deleted, so no session metadata cleanup was needed.",
+    }
+    metadata_status = (
+        "ok"
+        if file_metadata["status"] in {"ok", "skipped"}
+        and session_metadata["status"] in {"ok", "skipped"}
+        else "failed"
+    )
+    return 0, {
+            "ok": not failed and metadata_status == "ok",
+            "captureState": state,
+            "deletedCount": len(deleted),
+            "deletedBytes": sum(item["sizeBytes"] for item in deleted),
+            "deleted": [{"name": item["name"], "sizeBytes": item["sizeBytes"]} for item in deleted],
+            "failed": failed,
+            "metadataCleanup": {
+                "status": metadata_status,
+                "message": file_metadata["message"] + " " + session_metadata["message"],
+                "sessionsRemoved": session_metadata.get("sessionsRemoved", 0),
+            },
+        }
+
+
+def process_requests():
+    request_dir = Path(os.environ.get("PCAP_HELPER_REQUEST_DIR", DEFAULT_REQUEST_DIR))
+    result_dir = Path(os.environ.get("PCAP_HELPER_RESULT_DIR", DEFAULT_RESULT_DIR))
+    request_dir.mkdir(parents=True, exist_ok=True)
+    result_dir.mkdir(parents=True, exist_ok=True)
+    processed = 0
+    for request_path in sorted(request_dir.glob("*.json")):
+        request_id = request_path.stem
+        if not REQUEST_ID_RE.match(request_id):
+            continue
+        try:
+            payload = json.loads(request_path.read_text())
+            if not isinstance(payload, dict) or payload.get("id") != request_id:
+                raise ValueError("request id mismatch")
+            mode = payload.get("mode")
+            if mode == "inventory":
+                code, result = inventory()
+            elif mode == "delete":
+                code, result = delete_manifest(payload)
+            else:
+                code, result = 2, {"ok": False, "error": "invalid_mode"}
+        except Exception as exc:
+            code, result = 1, {"ok": False, "error": "pcap_helper_failed", "message": str(exc)}
+        result = {**result, "helperExitCode": code}
+        tmp_path = result_dir / f".{request_id}.tmp"
+        final_path = result_dir / f"{request_id}.json"
+        tmp_path.write_text(json.dumps(result, separators=(",", ":")))
+        os.chmod(tmp_path, 0o640)
+        try:
+            account = pwd.getpwnam("xdr")
+            os.chown(tmp_path, account.pw_uid, account.pw_gid)
+        except Exception:
+            pass
+        os.replace(tmp_path, final_path)
+        try:
+            request_path.unlink()
+        except FileNotFoundError:
+            pass
+        processed += 1
+    return emit({"ok": True, "processed": processed})
+
+
+def main(argv):
+    if len(argv) != 2 or argv[1] not in {"inventory", "delete", "process-requests"}:
+        return emit({"ok": False, "error": "usage: xdr-pcap-helper inventory|delete|process-requests"}, 2)
+    if argv[1] == "process-requests":
+        return process_requests()
+    if argv[1] == "inventory":
+        code, result = inventory()
+        return emit(result, code)
+    try:
+        payload = json.load(sys.stdin)
+    except Exception:
+        return emit({"ok": False, "error": "invalid_manifest_json"}, 2)
+    code, result = delete_manifest(payload)
+    return emit(result, code)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

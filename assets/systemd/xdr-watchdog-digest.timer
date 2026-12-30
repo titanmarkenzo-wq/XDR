@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily XDR status digest at 09:00 PKT (04:00 UTC)
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Persistent=true
+Unit=xdr-watchdog-digest.service
+
+[Install]
+WantedBy=timers.target

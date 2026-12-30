@@ -1,0 +1,10 @@
+<!--
+  Zeek TSV decoder (local) - 2026-10-22.
+  Single prematch proven against wazuh-logtest on this build (OSRegex cannot
+  cross tab separators with \t, literal tabs, [...] classes or \w+ tails).
+  Detection detail lives in zeek_rules.xml via substring <match> rules;
+  the full TSV line is preserved in full_log.
+-->
+<decoder name="zeek">
+  <prematch>^\d+\.\d+.\w+</prematch>
+</decoder>

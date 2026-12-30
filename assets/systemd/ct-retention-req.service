@@ -1,0 +1,7 @@
+[Unit]
+Description=CyberTitan data-retention apply (dashboard request)
+After=network-online.target wazuh-indexer.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/retention/apply.py --apply

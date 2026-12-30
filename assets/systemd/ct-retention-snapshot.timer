@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh retention disk snapshot hourly
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+Unit=ct-retention-snapshot.service
+
+[Install]
+WantedBy=timers.target

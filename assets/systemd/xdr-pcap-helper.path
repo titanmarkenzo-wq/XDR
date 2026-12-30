@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for XDR stored packet-capture helper requests
+
+[Path]
+PathExistsGlob=/var/lib/xdr/pcap-requests/*.json
+Unit=xdr-pcap-helper.service
+
+[Install]
+WantedBy=multi-user.target

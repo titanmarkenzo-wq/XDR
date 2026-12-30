@@ -1,0 +1,82 @@
+walkoff_version: 1.0.0
+app_version: 1.0.0
+name: siemonster
+description: SIEMonster App
+tags:
+  - SIEM
+  - Search
+categories:
+  - SIEM
+  - Search
+contact_info:
+  name: SIEMonster Team
+  url: https://siemonster.com/
+  email: jim@siemonster.com
+
+authentication:
+  required: true
+  parameters:
+    - name: username
+      description: The Elasticsearch username
+      example: "admin"
+      required: true
+      schema:
+        type: string
+    - name: password
+      description: The Elasticsearch password
+      example: "*****"
+      required: true
+      schema:
+        type: string
+    - name: url
+      description: The Elasticsearch URL
+      example: "http://es-master:9200"
+      required: true
+      schema:
+        type: string
+
+actions:
+  - name: ping
+    description: Returns Greetings from the APP. Is used to make sure, that APP works.
+    returns:
+      schema:
+        type: string
+      example: SIEMonster welcomes from %hostname%
+
+  - name: es_get_cluster_health
+    description: Sends request to ES API and returns JSON-response
+    returns:
+      schema:
+        type: string
+      example: '{"cluster_name": "siemonster","status": "green","timed_out": false,"number_of_nodes": 1,"number_of_data_nodes": 1,"active_primary_shards": 66,"active_shards": 66,"relocating_shards": 0,"initializing_shards": 0,"unassigned_shards": 0,"delayed_unassigned_shards": 0,"number_of_pending_tasks": 0,"number_of_in_flight_fetch": 0,"task_max_waiting_in_queue_millis": 0,"active_shards_percent_as_number": 100}'
+
+  - name: es_query
+    description: Performs query to ES API and returns JSON-response
+    parameters:
+      - name: method
+        description: Method to use (GET/POST/DELETE/HEAD/PUT)
+        multiline: false
+        example: "GET"
+        required: true
+        schema:
+          type: string
+      - name: path
+        description: Location pathname
+        multiline: false
+        example: "/"
+        required: true
+        schema:
+          type: string
+      - name: body
+        description: JSON-body to send
+        multiline: false
+        example: "{}"
+        required: false
+        schema:
+          type: string
+    returns:
+      schema:
+        type: string
+      example: '{"cluster_name":"siemonster","status":"green"}'
+
+large_image: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==

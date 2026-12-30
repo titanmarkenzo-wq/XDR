@@ -1,0 +1,8 @@
+[Unit]
+Description=CyberTitan XDR watchdog (health checks + one auto-restart + Telegram escalation)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/xdr-watchdog/xdr-watchdog.py

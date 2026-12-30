@@ -1,0 +1,8 @@
+[Unit]
+Description=External vulnerability sync every 6 hours
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=6h
+Unit=ct-vuln-ext.service
+[Install]
+WantedBy=timers.target

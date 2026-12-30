@@ -1,0 +1,7 @@
+[Unit]
+Description=CyberTitan data-retention disk snapshot
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/retention/apply.py --snapshot

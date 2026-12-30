@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the MISP intel puller twice daily (offset from ct-intel-pull)
+
+[Timer]
+OnCalendar=*-*-* 09:20:00 UTC
+OnCalendar=*-*-* 21:20:00 UTC
+Persistent=true
+Unit=ct-intel-misp-pull.service
+
+[Install]
+WantedBy=timers.target

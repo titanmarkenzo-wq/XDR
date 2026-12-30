@@ -1,0 +1,68 @@
+# Template: __VM_IP__/__DOMAIN__/__OLD_DOMAIN__ substituted at install.
+# Bridge bearer token is GENERATED at install into /etc/nginx/xdr-bridge-auth.inc (600), never shipped.
+# CyberTitan XDR — Midnight Ops redesign console (parallel to 8090).
+# Added 2026-12-21. Rollback: rm this file from sites-enabled + nginx reload.
+# 8090 stack (xdr.conf) is untouched by this block.
+server {
+    listen 9090;
+    listen [::]:9090;
+    server_name _;
+
+    root /opt/xdr-redesign/dist;
+    index index.html;
+    client_max_body_size 10m;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:8797;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Cookie $http_cookie;
+        # xdr-api origin allowlist has no :9090 entry; present the
+        # already-allowed 8090 origin so no /etc/xdr.env change is needed.
+        proxy_set_header Origin http://__VM_IP__:8090;
+        proxy_buffering off;
+        proxy_read_timeout 120s;
+    }
+
+    location = /__auth {
+        internal;
+        proxy_pass http://127.0.0.1:8797/api/auth/me;
+        proxy_set_header Host $host;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header Origin http://__VM_IP__:8090;
+    }
+
+    location /bridge/ {
+        auth_request /__auth;
+        proxy_pass http://127.0.0.1:8788/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header Cookie $http_cookie;
+        include /etc/nginx/xdr-bridge-auth.inc;
+    }
+
+
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        add_header X-Content-Type-Options nosniff;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options nosniff;
+        add_header X-Frame-Options DENY;
+        add_header Referrer-Policy no-referrer;
+    }
+
+    location = /healthz {
+        access_log off;
+        return 200 "ok\n";
+    }
+}

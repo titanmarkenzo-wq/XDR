@@ -1,0 +1,83 @@
+#!/bin/bash
+# CyberTitan SOAR advanced responses (2026-10-24): ct-unblock-ip
+# Removes firewall DROP rules for ONE IP on this endpoint (the inverse of
+# the stock firewall-drop add). Used by the proactive-intel expiry timer
+# to retire aged-out intel blocks; incident-response blocks are removed
+# procedurally per the runbook, not by this tool's automation path.
+# Target = first IPv4 token in the input (parameters.extra_args[0] under
+# the 4.x stdin protocol). Refuses private/loopback/link-local/multicast
+# targets (the D2 allowlist ranges can never be block targets, so an
+# unblock request for one is always an error worth logging). Removes
+# every matching INPUT -s DROP and OUTPUT -d DROP rule (duplicates
+# happen). Noop (exit 0) when no rule matches.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WAZUH_HOME="${WAZUH_HOME:-/var/ossec}"
+[ -d "$WAZUH_HOME" ] || WAZUH_HOME="/var/ossec"
+LOG="$WAZUH_HOME/logs/active-responses.log"
+SCRIPT="$(basename "$0")"
+ACTION="${1:-add}"
+echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT action=$ACTION argv=[$*]" >> "$LOG" 2>/dev/null
+log(){ echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT: $*" >> "$LOG" 2>/dev/null; echo "$SCRIPT: $*"; }
+
+# --- Wazuh 4.x stdin protocol (fix 2026-10-24) ----------------------------
+# wazuh-execd (v1) delivers the AR request as JSON on stdin and passes NO
+# argv tokens: action = top-level "command", workflow target tokens =
+# parameters.extra_args. Parse the JSON and rebuild the positional params
+# so the defensive argv scanning below works unchanged. Fallback: no stdin
+# JSON (manual/local run with plain argv) keeps the original argv behaviour.
+if [ ! -t 0 ]; then
+  # execd keeps the stdin pipe OPEN after writing its single-line JSON, so
+  # NEVER read to EOF here (a plain cat hangs forever - proven live on the
+  # Kali agent 2026-10-24). Read exactly ONE line; the -t timeout is a
+  # fallback for an unterminated write (partial input still lands in CT_RAW).
+  CT_RAW=""
+  IFS= read -r -t 10 CT_RAW || true
+  if [ -n "$CT_RAW" ]; then
+    CT_LINES="$(printf '%s' "$CT_RAW" | python3 -c 'import sys,json
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+p=d.get("parameters") or {}
+print(d.get("command") or "add")
+for a in (p.get("extra_args") or []):
+    print(a)' 2>/dev/null)"
+    if [ -n "$CT_LINES" ]; then
+      mapfile -t CT_ARR <<< "$CT_LINES"
+      ACTION="${CT_ARR[0]:-$ACTION}"
+      if [ "${#CT_ARR[@]}" -gt 1 ]; then set -- "$ACTION" "${CT_ARR[@]:1}"; else set -- "$ACTION"; fi
+      echo "$(date '+%Y-%m-%d %H:%M:%S') $SCRIPT stdin action=$ACTION extra_args=[${CT_ARR[*]:1}]" >> "$LOG" 2>/dev/null
+    fi
+  fi
+fi
+
+
+IP=""
+for tok in "$@"; do
+  [ "$tok" = "$ACTION" ] && continue
+  case "$tok" in add|delete|-) continue ;; esac
+  if echo "$tok" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then IP="$tok"; fi
+done
+
+if [ -z "$IP" ]; then log "no IPv4 target in input; noop"; exit 0; fi
+
+is_public_ipv4(){
+  case "$1" in
+    127.*|10.*|192.168.*|0.*|169.254.*|224.*|255.255.255.255) return 1 ;;
+    172.1[6-9].*|172.2[0-9].*|172.3[0-1].*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+if ! is_public_ipv4 "$IP"; then log "REFUSED: $IP is not a public IPv4 (allowlist/private ranges are never unblock targets)"; exit 0; fi
+
+N_IN=0
+while iptables -D INPUT -s "$IP" -j DROP 2>/dev/null; do N_IN=$((N_IN+1)); [ "$N_IN" -ge 50 ] && break; done
+N_OUT=0
+while iptables -D OUTPUT -d "$IP" -j DROP 2>/dev/null; do N_OUT=$((N_OUT+1)); [ "$N_OUT" -ge 50 ] && break; done
+
+if [ "$N_IN" -eq 0 ] && [ "$N_OUT" -eq 0 ]; then
+  log "no DROP rule for $IP present; noop"
+else
+  log "removed DROP rules for $IP: INPUT x$N_IN, OUTPUT x$N_OUT"
+fi
+exit 0

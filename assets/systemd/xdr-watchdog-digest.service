@@ -1,0 +1,8 @@
+[Unit]
+Description=CyberTitan XDR watchdog daily digest
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/xdr-watchdog/xdr-watchdog.py --digest

@@ -1,0 +1,467 @@
+{
+  "workflow_as_code": false,
+  "actions": [
+    {
+      "app_name": "Shuffle Tools",
+      "app_version": "1.2.0",
+      "description": "",
+      "app_id": "8de5ae09-22f2-4906-8b7e-f75280634b44",
+      "errors": [],
+      "id": "be3fb029-599a-4fb2-b678-13b8071fd7ae",
+      "is_valid": true,
+      "isStartNode": true,
+      "sharing": true,
+      "label": "parse_ioc",
+      "public": true,
+      "generated": false,
+      "environment": "Shuffle",
+      "name": "parse_ioc",
+      "parameters": [
+        {
+          "description": "The string to check",
+          "id": "",
+          "name": "input_string",
+          "example": "123ijq192.168.3.6kljqwiejs8 https://shuffler.io",
+          "value": "$exec.all_fields.data.srcip",
+          "multiline": true,
+          "multiselect": false,
+          "options": null,
+          "action_field": "",
+          "variant": "",
+          "required": true,
+          "configuration": false,
+          "tags": null,
+          "schema": {
+            "type": "string"
+          },
+          "skip_multicheck": false,
+          "custom_value": false,
+          "value_replace": null,
+          "unique_toggled": false,
+          "error": "",
+          "hidden": false
+        },
+        {
+          "description": "The string to check",
+          "id": "",
+          "name": "input_type",
+          "example": "domains,urls,email_addresses,ipv4s,ipv4_cidrs,ipv6s,md5s,sha256s,sha1s,cves",
+          "value": "",
+          "multiline": false,
+          "multiselect": true,
+          "options": null,
+          "action_field": "",
+          "variant": "",
+          "required": false,
+          "configuration": false,
+          "tags": null,
+          "schema": {
+            "type": "string"
+          },
+          "skip_multicheck": false,
+          "custom_value": false,
+          "value_replace": null,
+          "unique_toggled": false,
+          "error": "",
+          "hidden": false
+        }
+      ],
+      "execution_variable": {
+        "description": "",
+        "id": "",
+        "name": "",
+        "value": ""
+      },
+      "position": {
+        "x": 0.001,
+        "y": 0.001
+      },
+      "authentication_id": "",
+      "category": "",
+      "reference_url": "",
+      "sub_action": false,
+      "run_magic_output": false,
+      "run_magic_input": false,
+      "execution_delay": 0,
+      "category_label": null,
+      "suggestion": false,
+      "parent_controlled": false,
+      "source_workflow": "",
+      "source_execution": ""
+    },
+    {
+      "app_name": "Shuffle Tools",
+      "app_version": "1.2.0",
+      "description": "",
+      "app_id": "8de5ae09-22f2-4906-8b7e-f75280634b44",
+      "errors": [],
+      "id": "862db9cd-d8a5-4029-b662-359630cf41e7",
+      "is_valid": true,
+      "sharing": true,
+      "label": "allowlist_check",
+      "public": true,
+      "generated": false,
+      "environment": "Shuffle",
+      "name": "cidr_ip_match",
+      "parameters": [
+        {
+          "description": "IP to check",
+          "id": "",
+          "name": "ip",
+          "example": "1.1.1.1",
+          "value": "$exec.all_fields.data.srcip",
+          "multiline": false,
+          "multiselect": false,
+          "options": null,
+          "action_field": "",
+          "variant": "",
+          "required": true,
+          "configuration": false,
+          "tags": null,
+          "schema": {
+            "type": "string"
+          },
+          "skip_multicheck": false,
+          "custom_value": false,
+          "value_replace": null,
+          "unique_toggled": false,
+          "error": "",
+          "hidden": false
+        },
+        {
+          "description": "List of network in CIDR format",
+          "id": "",
+          "name": "networks",
+          "example": "['10.0.0.0/8', '192.168.10.0/24']",
+          "value": "[\"127.0.0.0/8\"]",
+          "multiline": true,
+          "multiselect": false,
+          "options": null,
+          "action_field": "",
+          "variant": "",
+          "required": true,
+          "configuration": false,
+          "tags": null,
+          "schema": {
+            "type": "string"
+          },
+          "skip_multicheck": false,
+          "custom_value": false,
+          "value_replace": null,
+          "unique_toggled": false,
+          "error": "",
+          "hidden": false
+        }
+      ],
+      "execution_variable": {
+        "description": "",
+        "id": "",
+        "name": "",
+        "value": ""
+      },
+      "position": {
+        "x": 0.001,
+        "y": 0.001
+      },
+      "authentication_id": "",
+      "category": "",
+      "reference_url": "",
+      "sub_action": false,
+      "run_magic_output": false,
+      "run_magic_input": false,
+      "execution_delay": 0,
+      "category_label": null,
+      "suggestion": false,
+      "parent_controlled": false,
+      "source_workflow": "",
+      "source_execution": ""
+    },
+    {
+      "app_name": "Shuffle Tools",
+      "app_version": "1.2.0",
+      "description": "",
+      "app_id": "8de5ae09-22f2-4906-8b7e-f75280634b44",
+      "errors": [],
+      "id": "39f94967-5215-4677-a267-971a3cdaddca",
+      "is_valid": true,
+      "sharing": true,
+      "label": "dedup_check",
+      "public": true,
+      "generated": false,
+      "environment": "Shuffle",
+      "name": "get_cache_value",
+      "parameters": [
+        {
+          "description": "The key to get",
+          "id": "",
+          "name": "key",
+          "example": "timestamp",
+          "value": "$exec.all_fields.data.srcip",
+          "multiline": false,
+          "multiselect": false,
+          "options": null,
+          "action_field": "",
+          "variant": "",
+          "required": true,
+          "configuration": false,
+          "tags": null,
+          "schema": {
+            "type": "string"
+          },
+          "skip_multicheck": false,
+          "custom_value": false,
+          "value_replace": null,
+          "unique_toggled": false,
+          "error": "",
+          "hidden": false
+        },
+        {
+          "description": "The category to get the value from. Not required.",
+          "id": "",
+          "name": "category",
+          "example": "tickets",
+          "value": "soar-dedup",
+          "multiline": false,
+          "multiselect": false,
+          "options": null,
+          "action_field": "",
+          "variant": "",
+          "required": false,
+          "configuration": false,
+          "tags": null,
+          "schema": {
+            "type": "string"
+          },
+          "skip_multicheck": false,
+          "custom_value": false,
+          "value_replace": null,
+          "unique_toggled": false,
+          "error": "",
+          "hidden": false
+        }
+      ],
+      "execution_variable": {
+        "description": "",
+        "id": "",
+        "name": "",
+        "value": ""
+      },
+      "position": {
+        "x": 0.001,
+        "y": 0.001
+      },
+      "authentication_id": "",
+      "category": "",
+      "reference_url": "",
+      "sub_action": false,
+      "run_magic_output": false,
+      "run_magic_input": false,
+      "execution_delay": 0,
+      "category_label": null,
+      "suggestion": false,
+      "parent_controlled": false,
+      "source_workflow": "",
+      "source_execution": ""
+    }
+  ],
+  "branches": [
+    {
+      "destination_id": "862db9cd-d8a5-4029-b662-359630cf41e7",
+      "id": "84b8fd7f-77c4-4497-8626-a7aa791cecbb",
+      "source_id": "be3fb029-599a-4fb2-b678-13b8071fd7ae",
+      "label": "",
+      "has_errors": false,
+      "conditions": [],
+      "decorator": false,
+      "parent_controlled": false,
+      "source_parent": ""
+    },
+    {
+      "destination_id": "39f94967-5215-4677-a267-971a3cdaddca",
+      "id": "e82b6473-98cc-4754-b23c-c34f438bd348",
+      "source_id": "862db9cd-d8a5-4029-b662-359630cf41e7",
+      "label": "",
+      "has_errors": false,
+      "conditions": [],
+      "decorator": false,
+      "parent_controlled": false,
+      "source_parent": ""
+    }
+  ],
+  "visual_branches": null,
+  "triggers": [],
+  "comments": [],
+  "configuration": {
+    "exit_on_error": false,
+    "start_from_top": false,
+    "skip_notifications": false
+  },
+  "created": 1792755505,
+  "edited": 1794997095,
+  "last_runtime": 0,
+  "due_date": 0,
+  "id": "233c3e06-821e-4cbc-9f74-7879950de380",
+  "is_valid": true,
+  "name": "CT-Common-Ingest",
+  "description": "CyberTitan SOAR \u00b7 v1.0 \u00b7 Owner: Titan \u00b7 Mode: FULL-AUTO (D2) \u00b7 Gate: L>=10 (D1) \u00b7 Sub-workflow (contract): parse the raw SIEM alert, extract IOCs, evaluate the never-block allowlist ranges and the dedup cache. Outputs are consumed by the response workflows, which inline this chain in wave 1 (subflow app not registered in this build).",
+  "start": "be3fb029-599a-4fb2-b678-13b8071fd7ae",
+  "owner": "8838cf1b-62da-4602-9349-96f747a0721e",
+  "sharing": "private",
+  "execution_org": {
+    "name": "default",
+    "id": "b884b9dd-9c33-43e9-bf22-47d066f5ca11",
+    "users": [],
+    "role": "admin",
+    "child_orgs": null,
+    "region_url": "",
+    "is_partner": false,
+    "image": "",
+    "creator_org": "",
+    "branding": {
+      "enable_chat": false,
+      "home_url": "",
+      "theme": "",
+      "documentation_link": "",
+      "global_user": false,
+      "support_email": "",
+      "logout_url": "",
+      "brand_color": "",
+      "brand_name": ""
+    }
+  },
+  "org_id": "b884b9dd-9c33-43e9-bf22-47d066f5ca11",
+  "workflow_variables": null,
+  "execution_environment": "",
+  "previously_saved": true,
+  "categories": {
+    "siem": {
+      "name": "",
+      "count": 0,
+      "id": "",
+      "description": "",
+      "large_image": ""
+    },
+    "communication": {
+      "name": "",
+      "count": 0,
+      "id": "",
+      "description": "",
+      "large_image": ""
+    },
+    "assets": {
+      "name": "",
+      "count": 0,
+      "id": "",
+      "description": "",
+      "large_image": ""
+    },
+    "cases": {
+      "name": "",
+      "count": 0,
+      "id": "",
+      "description": "",
+      "large_image": ""
+    },
+    "network": {
+      "name": "",
+      "count": 0,
+      "id": "",
+      "description": "",
+      "large_image": ""
+    },
+    "intel": {
+      "name": "",
+      "count": 0,
+      "id": "",
+      "description": "",
+      "large_image": ""
+    },
+    "edr": {
+      "name": "",
+      "count": 0,
+      "id": "",
+      "description": "",
+      "large_image": ""
+    },
+    "iam": {
+      "name": "",
+      "count": 0,
+      "id": "",
+      "description": "",
+      "large_image": ""
+    },
+    "ai": {
+      "name": "",
+      "count": 0,
+      "id": "",
+      "description": "",
+      "large_image": ""
+    },
+    "email": {
+      "name": "",
+      "count": 0,
+      "id": "",
+      "description": "",
+      "large_image": ""
+    },
+    "other": {
+      "name": "",
+      "count": 0,
+      "id": "",
+      "description": "",
+      "large_image": ""
+    }
+  },
+  "example_argument": "",
+  "public": false,
+  "default_return_value": "",
+  "contact_info": {
+    "name": "",
+    "url": ""
+  },
+  "published_id": "",
+  "revision_id": "",
+  "usecase_ids": null,
+  "input_questions": null,
+  "form_control": {
+    "input_markdown": "",
+    "output_yields": null,
+    "cleanup_actions": null,
+    "form_width": 0
+  },
+  "blogpost": "",
+  "video": "",
+  "status": "test",
+  "workflow_type": "",
+  "generated": false,
+  "hidden": false,
+  "background_processing": false,
+  "updated_by": "main-server",
+  "validated": false,
+  "validation": {
+    "valid": true,
+    "changed_at": 1792757585000,
+    "last_valid": 1792757585000,
+    "validation_ran": true,
+    "notifications_created": 0,
+    "environment": "Shuffle",
+    "workflow_id": "",
+    "execution_id": "928678b9-1f90-453e-a24d-b5d22ebc73aa",
+    "node_id": "",
+    "total_problems": 0,
+    "errors": [],
+    "subflow_apps": []
+  },
+  "parentorg_workflow": "",
+  "childorg_workflow_ids": null,
+  "suborg_distribution": [],
+  "backup_config": {
+    "onprem_backup": false,
+    "upload_repo": "",
+    "upload_branch": "",
+    "upload_username": "",
+    "upload_token": "",
+    "tokens_encrypted": false
+  },
+  "auth_groups": null
+}

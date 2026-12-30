@@ -1,0 +1,13 @@
+[Unit]
+Description=CyberTitan SOAR forensics bridge (Velociraptor collection for SOAR workflows)
+After=network.target
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/ct-forensics-bridge
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/ct-forensics-bridge/venv/bin/python /opt/ct-forensics-bridge/bridge.py
+Restart=on-failure
+RestartSec=3
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# CyberTitan — ct-yara-scan0: active-response wrapper for ct-yara-scan.
+#
+# RECONSTRUCTED 2026-10-26 from the documented contract in
+# docs/integrations/YARA.md (the original lives only on the reference
+# agent; it was unreachable while this package was built). Phase B of
+# the deployment rehearsal must diff this file against the
+# agent-proven original and replace it if they differ.
+#
+# Contract:
+#   - invoked by wazuh-execd; the AR JSON arrives on stdin as ONE line
+#     (never read to EOF — execd keeps the pipe open),
+#   - the scan target is parameters.extra_args[0],
+#   - the rule index path comes from /var/ossec/etc/ct-yara.conf
+#     (single line) or $CT_YARA_INDEX,
+#   - on matches it appends exactly one line to
+#     /var/ossec/logs/active-responses.log:
+#       ct-yara-scan0: MATCH file=<path> rules=[<comma-separated names>]
+#     which the manager-side decoder `ct-yara` + rule 100700 turn into
+#     a level-10 alert.
+WAZUH_HOME="${WAZUH_HOME:-/var/ossec}"
+LOG="$WAZUH_HOME/logs/active-responses.log"
+CONF="$WAZUH_HOME/etc/ct-yara.conf"
+BIN_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+CT_RAW=""
+if [ ! -t 0 ]; then
+  IFS= read -r -t 10 CT_RAW || true
+fi
+TARGET=""
+if [ -n "$CT_RAW" ]; then
+  TARGET="$(printf '%s' "$CT_RAW" | python3 -c 'import sys, json
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+args = (d.get("parameters") or {}).get("extra_args") or []
+print(args[0] if args else "")' 2>/dev/null)"
+fi
+# Manual/local invocation fallback: first positional argument is the file.
+[ -z "$TARGET" ] && TARGET="${1:-}"
+[ -n "$TARGET" ] || exit 0
+[ -f "$TARGET" ] || exit 0
+
+INDEX="${CT_YARA_INDEX:-}"
+if [ -z "$INDEX" ] && [ -f "$CONF" ]; then
+  INDEX="$(head -n1 "$CONF" | tr -d '[:space:]')"
+fi
+[ -n "$INDEX" ] || exit 0
+[ -f "$INDEX" ] || exit 0
+
+RULES="$("$BIN_DIR/ct-yara-scan" "$INDEX" "$TARGET" 2>/dev/null | paste -sd, -)"
+if [ -n "$RULES" ]; then
+  echo "ct-yara-scan0: MATCH file=$TARGET rules=[$RULES]" >> "$LOG" 2>/dev/null
+fi
+exit 0

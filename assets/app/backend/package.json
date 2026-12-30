@@ -1,0 +1,51 @@
+{
+  "name": "xdr-dashboard",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "api": "node --env-file-if-exists=.env server/index.mjs",
+    "dev:full": "concurrently \"npm run api\" \"npm run dev\"",
+    "dev:lan": "concurrently \"npm run api\" \"vite --host 0.0.0.0\"",
+    "build": "tsc -b && vite build",
+    "check:types": "tsc -b --pretty false",
+    "start": "node --env-file-if-exists=.env server/index.mjs",
+    "preflight": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/preflight.ps1",
+    "preflight:linux": "bash scripts/preflight.sh",
+    "migrate:postgres": "node scripts/migrate-postgres.mjs",
+    "admin:reset-password": "node scripts/reset-admin-password.mjs",
+    "lint": "oxlint",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "@grpc/grpc-js": "^1.14.5",
+    "@grpc/proto-loader": "^0.8.1",
+    "@mui/icons-material": "^9.4.0",
+    "@mui/material": "^9.4.0",
+    "@tanstack/react-query": "^5.103.0",
+    "axios": "^1.20.0",
+    "dotenv": "^18.0.2",
+    "echarts-for-react": "^3.0.6",
+    "js-yaml": "^5.4.2",
+    "nodemailer": "^10.0.10",
+    "pg": "^8.16.3",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "react-router-dom": "^7.18.4",
+    "recharts": "^3.10.1",
+    "ssh2": "^1.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.3",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.7",
+    "@vitejs/plugin-react": "^6.1.1",
+    "concurrently": "^9.2.1",
+    "oxlint": "^1.81.0",
+    "typescript": "~6.0.2",
+    "vite": "^8.3.0"
+  }
+}

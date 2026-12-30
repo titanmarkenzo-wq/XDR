@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""CyberTitan proactive threat-intel puller (2026-10-24).
+
+Fetches keyless IP feeds, validates indicators, maintains the intel ledger
+(/opt/ct-intel/ledger.json) and fires CT-Intel-ProactiveBlock once per NEW
+indicator (cap 25/run). The workflow performs the actual firewall-drop on
+agent 003 and creates the case; this puller marks the ledger from the
+polled execution result (FINISHED = blocked, expiry +24h).
+
+Feeds (verified live 2026-10-24):
+  - Feodo Tracker ipblocklist_recommended.txt (abuse.ch)  HTTP 200
+  - ET compromised-ips.txt (Emerging Threats)             HTTP 200
+URLhaus endpoints are dead (410) and are NOT used.
+
+Test seam: /opt/ct-intel/override.txt - one IP per line, source recorded as
+"local-override". Override entries skip the TEST-NET drop (feeds never
+legitimately contain TEST-NET; the override exists so the pipeline can be
+proven end-to-end with documentation-range IPs). Format + allowlist checks
+still apply.
+"""
+import ipaddress, json, os, re, ssl, sys, time, urllib.request
+
+BASE = "/opt/ct-intel"
+LEDGER = os.path.join(BASE, "ledger.json")
+OVERRIDE = os.path.join(BASE, "override.txt")
+FEEDS = [
+    ("feodo-tracker", "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt"),
+    ("et-compromised", "https://rules.emergingthreats.net/blockrules/compromised-ips.txt"),
+]
+HOOK = "__HOOK_ID__"
+INTEL_WF = "60d4c31e-2c5e-4c03-b4c8-e4f2c273d39f"
+API = "http://127.0.0.1:5001/api/v1"
+CAP = 25
+ALLOWLIST = [ipaddress.ip_network("127.0.0.0/8")]
+
+def _file_allowlist():
+    nets = []
+    try:
+        for _line in open(os.path.join(BASE, "allowlist.txt")):
+            _line = _line.split("#")[0].strip()
+            if _line:
+                try:
+                    nets.append(ipaddress.ip_network(_line, strict=False))
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    return nets
+
+
+ALLOWLIST = ALLOWLIST + _file_allowlist()
+
+TESTNETS = [ipaddress.ip_network("192.0.2.0/24"), ipaddress.ip_network("198.51.100.0/24"),
+            ipaddress.ip_network("203.0.113.0/24")]
+CTX = ssl.create_default_context(); CTX.check_hostname = False; CTX.verify_mode = ssl.CERT_NONE
+
+env = {}
+for line in open("/etc/xdr.env"):
+    m = re.match(r"^(SHUFFLE_API_TOKEN|IRIS_API_TOKEN)=(.*)$", line.strip())
+    if m:
+        env[m.group(1)] = m.group(2).strip().strip('"').strip("'")
+
+def now_iso():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+def fetch(url):
+    r = urllib.request.Request(url, headers={"User-Agent": "CyberTitan-IntelPuller/1.0"})
+    with urllib.request.urlopen(r, timeout=30) as resp:
+        return resp.read().decode(errors="replace")
+
+def valid_public(ip_s, from_override):
+    try:
+        ip = ipaddress.ip_address(ip_s)
+    except ValueError:
+        return False
+    if ip.version != 4 or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+        return False
+    if any(ip in n for n in ALLOWLIST):
+        return False
+    if from_override:
+        # Test seam: documentation (TEST-NET) ranges are allowed here even
+        # though ipaddress flags them non-global; real private/reserved
+        # space stays rejected.
+        if any(ip in n for n in TESTNETS):
+            return True
+        return not (ip.is_private or ip.is_reserved)
+    if ip.is_private or ip.is_reserved:
+        return False
+    if any(ip in n for n in TESTNETS):
+        return False
+    return True
+
+def load_ledger():
+    if os.path.exists(LEDGER):
+        return json.load(open(LEDGER))
+    return {}
+
+def save_ledger(led):
+    tmp = LEDGER + ".tmp"
+    json.dump(led, open(tmp, "w"), indent=1, sort_keys=True)
+    os.replace(tmp, LEDGER)
+
+def shuffle_req(method, path, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    r = urllib.request.Request(API + path, data=data, method=method,
+                               headers={"Authorization": "Bearer " + env["SHUFFLE_API_TOKEN"],
+                                        "Content-Type": "application/json"})
+    with urllib.request.urlopen(r, timeout=120) as resp:
+        t = resp.read().decode()
+        return t if body is None and method == "POST" and "hooks" in path else (json.loads(t) if t else {})
+
+def fire_and_wait(ip, source, run_id, idx):
+    aid = "intel-%s-%d" % (run_id, idx)
+    ts = now_iso().replace("Z", ".000Z")
+    payload = {"severity": "10", "pretext": "WAZUH Alert",
+               "title": "Proactive threat-intel block (%s)" % source,
+               "text": "Threat-intel indicator %s from %s" % (ip, source),
+               "rule_id": "intel-feed", "timestamp": ts, "id": aid,
+               "all_fields": {"id": aid, "timestamp": ts,
+                              "agent": {"id": "__AGENT_ID__", "name": "__AGENT_NAME__", "ip": "__AGENT_IP__"},
+                              "rule": {"id": "intel-feed", "level": 10,
+                                       "description": "Proactive threat-intel block (%s)" % source,
+                                       "groups": ["ct_intel"]},
+                              "data": {"srcip": ip, "intel_source": source, "intel_run": run_id},
+                              "full_log": "Threat-intel indicator %s (%s)" % (ip, source),
+                              "location": "ct-intel"}}
+    resp = shuffle_req("POST", "/hooks/webhook_" + HOOK, payload)
+    m = re.findall(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", resp if isinstance(resp, str) else json.dumps(resp))
+    if not m:
+        return None, None, "no execution id in hook response"
+    exid = m[0]
+    for _ in range(40):
+        time.sleep(4)
+        d = shuffle_req("GET", "/workflows/" + INTEL_WF + "/executions")
+        lst = d if isinstance(d, list) else d.get("executions", [])
+        ex = next((e for e in lst if e.get("execution_id") == exid), None)
+        if ex and ex.get("status") in ("FINISHED", "ABORTED", "FAILURE"):
+            if ex["status"] != "FINISHED":
+                return exid, None, "execution " + ex["status"]
+            break
+    else:
+        return exid, None, "execution timeout"
+    # case id via IRIS soc lookup
+    case_id = None
+    try:
+        r = urllib.request.Request("https://127.0.0.1:8443/manage/cases/list",
+                                   headers={"Authorization": "Bearer " + env["IRIS_API_TOKEN"]})
+        with urllib.request.urlopen(r, context=CTX, timeout=60) as resp:
+            d = json.loads(resp.read().decode())
+        cases = d.get("data", [])
+        if isinstance(cases, dict):
+            cases = cases.get("cases", [])
+        for c in cases:
+            if str(c.get("case_soc_id")) == aid:
+                case_id = c.get("case_id")
+                break
+    except Exception:
+        pass
+    return exid, case_id, None
+
+def main():
+    expiry_minutes = None
+    if "--expiry-minutes" in sys.argv:
+        expiry_minutes = int(sys.argv[sys.argv.index("--expiry-minutes") + 1])
+    run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    indicators = {}  # ip -> source
+    feed_status = {}
+    for name, url in FEEDS:
+        try:
+            text = fetch(url)
+            feed_status[name] = "ok"
+            for line in text.splitlines():
+                line = line.strip()
+                if not line or line.startswith("#") or line.startswith(";"):
+                    continue
+                tok = line.split()[0]
+                if valid_public(tok, False):
+                    indicators.setdefault(tok, name)
+        except Exception as e:
+            feed_status[name] = "error: %s" % str(e)[:80]
+    if os.path.exists(OVERRIDE):
+        for line in open(OVERRIDE):
+            tok = line.strip()
+            if tok and valid_public(tok, True):
+                indicators[tok] = "local-override"
+    led = load_ledger()
+    renewed, fired, failed = 0, [], []
+    for ip, src in indicators.items():
+        ent = led.get(ip)
+        if ent and ent.get("status") == "blocked" and not ent.get("permanent"):
+            ent["expiry"] = time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                          time.gmtime(time.time() + 24 * 3600))
+            renewed += 1
+    new_ips = sorted((ip for ip in indicators
+                      if ip not in led or led[ip].get("status") in ("expired", "new", "failed")),
+                     key=lambda ip: (indicators[ip] != "local-override", ip))
+    for idx, ip in enumerate(new_ips[:CAP]):
+        exid, case_id, err = fire_and_wait(ip, indicators[ip], run_id, idx)
+        if err:
+            failed.append((ip, err))
+            led.setdefault(ip, {"source": indicators[ip], "first_seen": now_iso()})
+            led[ip]["status"] = "new"
+            led[ip]["last_error"] = err
+        else:
+            exp = time.time() + (expiry_minutes * 60 if expiry_minutes else 24 * 3600)
+            led[ip] = {"source": indicators[ip], "first_seen": led.get(ip, {}).get("first_seen", now_iso()),
+                       "status": "blocked",
+                       "expiry": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(exp)),
+                       "execution_id": exid, "case_id": case_id, "blocked_at": now_iso()}
+            fired.append((ip, exid, case_id))
+        save_ledger(led)
+    save_ledger(led)
+    print(json.dumps({"run_id": run_id, "feeds": feed_status,
+                      "indicators_seen": len(indicators), "renewed": renewed,
+                      "new_blocked": fired, "failed": failed,
+                      "new_pending_total": len(new_ips)}, indent=1))
+
+if __name__ == "__main__":
+    main()

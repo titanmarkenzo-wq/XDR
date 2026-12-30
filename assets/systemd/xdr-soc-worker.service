@@ -1,0 +1,21 @@
+[Unit]
+Description=CyberTitan SOC scheduler worker (centralized automation registry)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/xdr
+EnvironmentFile=/etc/xdr.env
+ExecStart=/usr/bin/node server/soc/worker.mjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+PrivateTmp=true
+ProtectHome=true
+UMask=027
+
+[Install]
+WantedBy=multi-user.target
